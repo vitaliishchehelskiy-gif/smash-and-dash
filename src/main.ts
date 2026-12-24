@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import './style.css';
 import { CARS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
-import { sdk } from './sdk.ts';
+import { inYT, sdk } from './sdk.ts';
 import { setLang, t } from './i18n.ts';
-import { newCar, parse, store, type Save } from './save.ts';
+import { giveGift, newCar, parse, store, type Save } from './save.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import { Road, type Frame } from './road.ts';
 import { Sim, type Input, type Traffic } from './sim.ts';
@@ -332,7 +332,8 @@ function tick(now: number, draw: boolean) {
 
 async function boot() {
   const [raw, lang] = await Promise.all([sdk.load(), sdk.language()]);
-  save = parse(raw); if (save.autoQ && save.quality < 2) save.quality++; // сниженное автоматически качество каждый запуск пробует подняться на ступень
+  save = parse(raw); if (!inYT && giveGift(save)) store(save); // на YouTube экономика обычная
+  if (save.autoQ && save.quality < 2) save.quality++; // сниженное автоматически качество каждый запуск пробует подняться на ступень
   ui.layout(!fine.matches, !!save.pad); setLang(lang); document.title = lang.startsWith('ru') ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
