@@ -1,0 +1,24 @@
+// Проверка сборки по требованиям YouTube Playables и ТЗ: размеры, имена файлов, отсутствие внешних адресов.
+import fs from 'node:fs';
+import path from 'node:path';
+const root = path.resolve(import.meta.dirname, '..', 'dist'), MB = 1024 ** 2, files = [], bad = [], warn = [];
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : files.push(path.join(d, e.name))));
+walk(root);
+let total = 0;
+for (const f of files) {
+  const rel = path.relative(root, f).replaceAll('\\', '/'), size = fs.statSync(f).size; total += size;
+  if (!/^[A-Za-z0-9_.\-/]+$/.test(rel)) bad.push(`имя файла: ${rel}`);
+  if (size > 1.5 * MB) bad.push(`${rel}: больше 1,5 МБ`); else if (size > 512 * 1024) warn.push(`${rel}: ${(size / 1024) | 0} КБ (Google советует до 512)`);
+  if (/\.(html|js|css)$/.test(f)) {
+    const s = fs.readFileSync(f, 'utf8');
+    for (const [u] of s.matchAll(/https?:\/\/[^\s"'`<>)\\]+/g)) if (u !== 'https://www.youtube.com/game_api/v1' && !/^http:\/\/www\.w3\.org\//.test(u)) (/\.html$/.test(f) ? bad : warn).push(`адрес в ${rel}: ${u}`);
+    if (/\.html$/.test(f) && /(src|href)="\//.test(s)) bad.push(`абсолютный путь в ${rel}`);
+    if (/\.html$/.test(f) && s.indexOf('game_api/v1') > s.indexOf('type="module"')) bad.push('SDK подключён после кода игры');
+  }
+}
+const start = files.filter((f) => !/car[23]\.glb|hatchback|wagon|suv/.test(f)).reduce((a, f) => a + fs.statSync(f).size, 0);
+if (total > 15 * MB) bad.push('сборка больше 15 МБ'); if (start > 8 * MB) bad.push('старт больше 8 МБ');
+warn.forEach((w) => console.log('  !', w));
+console.log(`Файлов ${files.length}, всего ${(total / MB).toFixed(2)} МБ, до старта ${(start / MB).toFixed(2)} МБ`);
+if (bad.length) { console.error('ОШИБКИ:\n  ' + bad.join('\n  ')); process.exit(1); }
+console.log('Проверка сборки пройдена');

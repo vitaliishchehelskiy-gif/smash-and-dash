@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;overflow:hidden}</style><script type="module">
+import * as THREE from 'three'; import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'; import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search), names = (q.get('m') || 'car1').split(',');
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); document.body.append(r.domElement); r.setScissorTest(true);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x8fa5b5); s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment()).texture; const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(4, 8, 5); s.add(sun);
+const views = (q.get('v') || 'front,back,seat,wheel').split(',');
+const V = { front: [[3, 1.6, 4.6], [0, .6, 0], 45], back: [[-3, 1.7, -4.6], [0, .6, 0], 45], nose: [[0, .8, 5], [0, .6, 0], 30], tail: [[0, .9, -5], [0, .6, 0], 30], side: [[6, 1, 0], [0, .6, 0], 45], seat: [(q.get('e') || '.36,1.1,-.35').split(',').map(Number), [.2, .95, 3], 75], wheel: [[2.2, .5, 1.4], [0, .33, 1.4], 30] };
+const L = new GLTFLoader(); const gs = await Promise.all(names.map((n) => L.loadAsync('/models/' + n + '.glb'))); window.gs = gs;
+const cols = views.length, rows = names.length, w = innerWidth / cols, h = innerHeight / rows;
+gs.forEach((g, j) => { if (q.get('x')) g.scene.children.forEach((c) => c.name !== 'body' && c.position.multiplyScalar(1.35)); s.add(g.scene); views.forEach((v, i) => { const [p, t, f] = V[v], c = new THREE.PerspectiveCamera(f, w / h, .05, 50); c.position.set(...p); c.lookAt(...t); r.setViewport(i * w, innerHeight - (j + 1) * h, w, h); r.setScissor(i * w, innerHeight - (j + 1) * h, w, h); r.render(s, c); }); s.remove(g.scene); }); document.title = 'ok';
+</script>

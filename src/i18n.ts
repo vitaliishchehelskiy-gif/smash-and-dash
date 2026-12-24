@@ -1,0 +1,21 @@
+const D = {
+  score: ['Очки', 'Score'], best: ['Рекорд', 'Best'], drift: ['Дрифт', 'Drift'], nitro: ['Нитро', 'Nitro'], body: ['Прочность', 'Body'], kmh: ['км/ч', 'km/h'],
+  gas: ['Газ', 'Gas'], brake: ['Тормоз', 'Brake'], left: ['Влево', 'Left'], right: ['Вправо', 'Right'], space: ['Пробел', 'Space'],
+  hintGas: ['Жми газ!', 'Hit the gas!'], hintKeys: ['W — газ, S — тормоз, A и D — руль', 'W — gas, S — brake, A and D — steer'],
+  hintSteer: ['Рули стрелками', 'Steer with the arrows'], hintWheel: ['Крути руль', 'Turn the wheel'], hintHand: ['Тяни ручник и поворачивай', 'Pull the handbrake and steer'], hand: ['Ручник', 'Handbrake'], wheel: ['Руль', 'Wheel'], steering: ['Чем рулить', 'Steering'], arrows: ['Стрелки', 'Arrows'], vib: ['Вибрация', 'Vibration'], hintNear: ['Обгоняй впритирку!', 'Pass close by!'], hintNitro: ['Нитро полное — жми!', 'Nitro is full — hit it!'], hintDrift: ['Держи дрифт и газ, поворачивай', 'Hold drift and gas, then steer'], hintWreck: ['Меньше машины — больше очков', 'Less car, more points'],
+  near: ['Впритирку', 'Close pass'], hit: ['Удар!', 'Crash!'], driftPts: ['Дрифт', 'Drift'],
+  pause: ['Пауза', 'Paused'], resume: ['Продолжить', 'Resume'], settings: ['Настройки', 'Settings'], garage: ['Гараж', 'Garage'],
+  over: ['Машина развалилась', 'Totally wrecked'], record: ['Новый рекорд!', 'New best!'], toBest: ['До рекорда', 'To beat your best'], coins: ['Монеты', 'Coins'], again: ['Ещё раз', 'Go again'], contAd: ['Продолжить за рекламу', 'Watch ad to continue'], dblAd: ['Удвоить монеты', 'Double coins'], passes: ['Обгоны', 'Passes'], top: ['Макс. скорость', 'Top speed'],
+  adFail: ['Реклама сейчас недоступна', 'No ad available right now'], noCoins: ['Не хватает монет', 'Not enough coins'], loadFail: ['Не удалось загрузить машину', 'Could not load the car'],
+  start: ['Старт', 'Start'], owned: ['Куплена', 'Owned'], paint: ['Цвет', 'Paint'], upgrades: ['Апгрейды', 'Upgrades'], handling: ['Управляемость', 'Handling'], armor: ['Прочность', 'Armor'], speed: ['Скорость', 'Speed'], slide: ['Занос', 'Drift'], max: ['Макс.', 'Max'], buyFirst: ['Купи машину, чтобы улучшать', 'Buy this car to upgrade it'],
+  quality: ['Графика', 'Graphics'], q0: ['Низкая', 'Low'], q1: ['Средняя', 'Medium'], q2: ['Высокая', 'High'], cam: ['Камера', 'Camera'], cam1: ['Из салона', 'Cockpit'], cam3: ['Сзади', 'Chase'],
+  shake: ['Тряска камеры', 'Camera shake'], on: ['Вкл.', 'On'], off: ['Выкл.', 'Off'], credits: ['Авторы', 'Credits'], back: ['Назад', 'Back'],
+  creditsNote: ['Модели изменены: убраны значки и номера, упрощена сетка, детали разделены, перекрашен кузов.', 'Models were modified: badges and plates removed, meshes simplified, parts separated, bodies repainted.'], loading: ['Загрузка', 'Loading'],
+  glErr: ['Не удалось запустить графику на этом устройстве', 'Graphics could not start on this device'],
+} as const;
+export type Key = keyof typeof D;
+let li = 1;
+export const setLang = (tag: string) => { li = /^ru\b/i.test(tag) ? 0 : 1; document.documentElement.lang = li ? 'en' : 'ru'; };
+export const t = (k: Key) => D[k][li];
+export const lang = () => (li ? 'en' : 'ru') as 'en' | 'ru';
+export const num = (n: number) => Math.floor(n).toLocaleString(li ? 'en-US' : 'ru-RU');

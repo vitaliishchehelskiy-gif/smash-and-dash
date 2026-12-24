@@ -1,0 +1,66 @@
+// Все игровые числа. Стартовые значения из ТЗ, подбираются на плейтестах.
+export const LANES = [-5.25, -1.75, 1.75, 5.25];
+export const ROAD_HALF = 7;
+
+export const T = {
+  dt: 1 / 60,
+  speedStart: 100 / 3.6, speedEnd: 220 / 3.6, speedRampSec: 90,
+  topSpeed: 218 / 3.6,
+  roll: 0.13, nitroAccel: 9, // качение и толчок нитро, м/с²
+  gears: [0.27, 0.43, 0.61, 0.81, 1.06], shiftTime: 0.2, redline: 620, // скорость на отсечке в долях максимальной; обороты отсечки, рад/с
+  lock: 0.68, // предельный поворот колёс, рад
+  driftMinSpeed: 7,
+  steerTime: 0.06,
+  edge: 6.35, // насколько центр машины может уйти от оси дороги
+  nearGap: 0.8, nearPoints: 50, nearNitro: 0.34, chainMax: 5, chainTime: 4,
+  nitroTime: 3, nitroBoost: 1.4,
+  driftMaxAngle: (35 * Math.PI) / 180, driftNitro: 0.1, driftPoints: 60,
+  hit: 25, hitHeavy: 50, invuln: 1,
+  coinPer: 100, reviveDurability: 50,
+  trafficSpeed: [23, 21.5, 20.5, 19.5],
+};
+
+export const DAMAGE_MULT = [1, 1.5, 2, 3, 3];
+export const stageOf = (d: number) => (d > 75 ? 0 : d > 50 ? 1 : d > 25 ? 2 : d > 0 ? 3 : 4);
+
+export type UpgradeId = 'handling' | 'nitro' | 'armor';
+export const UPGRADES: UpgradeId[] = ['handling', 'nitro', 'armor'];
+export const UPGRADE_MAX = 5;
+export const upgradeCost = (level: number) => Math.round((500 * 1.5 ** level) / 10) * 10;
+
+export interface CarDef {
+  id: string; name: { ru: string; en: string }; cls: string; price: number;
+  /** множитель скорости, боковая скорость перестроения м/с, размах заноса, масса для столкновений */
+  speed: number; lat: number; slide: number; mass: number;
+  /** масса кг, сцепление шин вдоль и вбок, мощность на колёсах Вт, от центра масс до передней и задней оси м, высота центра масс м */
+  kg: number; mu: number; side: number; power: number; axles: [number, number]; cg: number;
+  half: [number, number]; // полуширина, полудлина
+  eye: [number, number, number]; /** z камеры в портрете: впереди кромки крыши, чтобы она не закрывала дорогу */ pz: number; pitch: number; /** подробный салон */ cabin?: boolean;
+  colors: string[]; metal: number;
+}
+
+export const CARS: CarDef[] = [
+  { id: 'car1', name: { ru: 'Громила', en: 'Bruiser' }, cls: 'C', price: 0, speed: 1, lat: 9.5, slide: 1.1, mass: 1.7, kg: 1700, mu: 1.12, side: 1.9, power: 350e3, axles: [1.38, 1.56], cg: 0.55,
+    half: [0.95, 2.6], eye: [0.34, 1.2, -0.06], pz: -0.08, pitch: 0.11, cabin: true, colors: ['#e8401c', '#1d2026', '#f2b705', '#1f6fd6', '#eef0f2', '#3f8f4a'], metal: 0.35 },
+  { id: 'car2', name: { ru: 'Кирпич', en: 'Brick' }, cls: 'B', price: 5000, speed: 1.03, lat: 10.2, slide: 1.2, mass: 1.2, kg: 1180, mu: 1.15, side: 2, power: 255e3, axles: [1.2, 1.28], cg: 0.52,
+    half: [0.84, 2.15], eye: [0.34, 1.17, -0.17], pz: -0.17, pitch: 0.12, cabin: true, colors: ['#c9242b', '#eef0f2', '#23395d', '#1d2026', '#d9a520', '#2e7d6b'], metal: 0.35 },
+  { id: 'car3', name: { ru: 'Оса', en: 'Wasp' }, cls: 'A', price: 15000, speed: 1.07, lat: 11, slide: 0.95, mass: 1.3, kg: 1280, mu: 1.25, side: 2.2, power: 340e3, axles: [1.24, 1.22], cg: 0.46,
+    half: [0.92, 2.17], eye: [0.35, 1.06, -0.13], pz: -0.13, pitch: 0.12, cabin: true, colors: ['#ffc400', '#12a37f', '#e8401c', '#7a3cff', '#eef0f2', '#1d2026'], metal: 0.4 },
+];
+
+export interface TrafficDef { id: string; heavy: boolean; half: [number, number]; h: number; weight: number }
+export const TRAFFIC: TrafficDef[] = [
+  { id: 'sedan', heavy: false, half: [0.9, 2.18], h: 1.34, weight: 3 },
+  { id: 'hatchback', heavy: false, half: [0.84, 1.98], h: 1.35, weight: 3 },
+  { id: 'wagon', heavy: false, half: [0.9, 2.19], h: 1.38, weight: 2 },
+  { id: 'minivan', heavy: true, half: [0.92, 2.3], h: 1.76, weight: 1.5 },
+  { id: 'pickup', heavy: true, half: [0.98, 2.59], h: 1.7, weight: 1.5 },
+  { id: 'suv', heavy: true, half: [0.98, 2.31], h: 1.73, weight: 1 },
+];
+
+export const CREDITS = [
+  { title: "Duke '69 - Low Poly Model", author: 'Daniel Zhabotinsky', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/duke-69-low-poly-model-46fed79f600c4fc69e060991f9e3e4f9' },
+  { title: 'Generic passenger car pack', author: 'Comrade1280', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5' },
+  { title: 'Wide Body', author: 'All-Wide', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/8a8f31ffd28748f9bde769ac82cd882c' },
+  { title: '1986 (FL, LP)', author: 'KrStolorz (Krzysztof Stolorz)', license: 'Sketchfab Standard', src: 'sketchfab.com/3d-models/e453bdae0ee1423ea79f1322db1c7459' },
+];

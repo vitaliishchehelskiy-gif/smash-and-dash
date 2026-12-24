@@ -1,0 +1,8 @@
+node_modules
+dist
+.claude
+# Исходные модели и личные файлы остаются только на компьютере
+/models/
+/traffic models/
+/TZ_gonka_playables.md
+/*.png
