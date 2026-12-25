@@ -19,12 +19,13 @@ export function kit5(b: Body, spoiler: boolean): Piece[] {
   add('bumper_front', 'skin', front); add('bumper_front', 'belt', red); add('bumper_front', 'steel', steel);
   /* ---------- жабры на передних крыльях ---------- */
   const gills: THREE.BufferGeometry[] = [], pit: THREE.BufferGeometry[] = [], zf = hf.z + 0.33, zb = hf.z - 0.27, T = span(0, 1, 31);
-  const cx = (t: number) => 0.735 + 0.065 * Math.sin(t * Math.PI * 0.62), hw = (t: number) => 0.012 + 0.058 * step(0, 0.35, t) * (1 - 0.55 * step(0.7, 1, t)), z = (t: number) => zf + (zb - zf) * t;
+  const cx = (t: number) => 0.735 + 0.065 * Math.sin(t * Math.PI * 0.62), hw = (t: number) => 0.026 + 0.042 * Math.sin(Math.PI * Math.min(1, Math.max(0, t)) ** 0.85), z = (t: number) => zf + (zb - zf) * t;
   const K = span(-1, 1, 9), H = T.map((t) => mend(K.map((k) => P.hit(1, 1, cx(t) + hw(t) * k * 1.25, z(t))), 1)), col = K.map((_, j) => mend(H.map((r) => r[j]), 3)), top = (t: number, k: number) => { const i = Math.min(29.999, Math.max(0, t * 30)), a = Math.floor(i), j = Math.min(7.999, Math.max(0, (k / 1.25 + 1) * 4)), c = Math.floor(j), v = (q: number) => col[q][a] + (col[q][a + 1] - col[q][a]) * (i - a); return v(c) + (v(c + 1) - v(c)) * (j - c); };
   for (const s of [-1, 1]) {
     const pt = (t: number, k: number, h: number): V => [s * (cx(t) + hw(t) * k), top(t, k) + h, z(t)];
     pit.push(loft(T.map((t) => span(-1, 1, 7).map((k) => pt(t, k, 0.004)))));
     for (const e of [-1, 1]) gills.push(loft(T.map((t): V[] => [pt(t, e * 1.2, -0.01), pt(t, e * 1.18, 0.008), pt(t, e * 1.02, 0.016), pt(t, e * 0.9, 0.012), pt(t, e * 0.88, 0)]), true, true)); // рамка
+    for (const m of [0, 1]) gills.push(loft(span(-1.2, 1.2, 9).map((k): V[] => ([[-0.02, -0.01], [-0.018, 0.008], [0.008, 0.016], [0.035, 0.012], [0.04, 0]] as P2[]).map(([t, h]) => pt(m ? 1 - t : t, k, h))), true, true)); // торцы рамки
     for (const t0 of span(0.14, 0.84, 6)) { const L = 0.105, row = (dt: number, h: number) => span(-0.97, 0.97, 7).map((k) => pt(Math.min(1, t0 + dt), k, h)); gills.push(loft([row(0, 0.002), row(L * 0.45, 0.012), row(L * 0.95, 0.021), row(L, 0.0195), row(L * 0.93, 0.015)])); } // козырьки, открытые назад
   }
   /* ---------- пороги ---------- */

@@ -9,12 +9,19 @@ export function kit2(b: Body, spoiler: boolean): Piece[] {
   /* ---------- крылья ---------- */
   /** Панель от арки до границ z0…z1, y0…y1; bulge — насколько выступает над кузовом, 0…1 */
   const fender = (h: Body['hubs'][0], z0: number, z1: number, y0: number, top: (z: number) => number, bulge: (z: number, y: number) => number) => {
-    const zs = span(z0, z1, 61), ys = [0.6, 0.65, 0.7, 0.75, 0.8, 0.85], g = ys.map((y) => mend(mend(zs.map((z) => { const v = P.hit(0, 1, Math.min(y, top(z) - 0.004), z); return v !== null && v > 0.6 && !(Math.abs(z - h.z) < G + 0.03 && y < 0.68) ? v : null; }), 6), 4));
-    /** Кузов под панелью: ниже 0.6 стенка отвесная */
-    const base = (z: number, y: number) => { const f = Math.min(59.999, Math.max(0, ((z - z0) / (z1 - z0)) * 60)), i = Math.floor(f), k = Math.min(ys.length - 1.001, Math.max(0, (y - 0.6) / 0.05)), j = Math.floor(k), q = (r: number[]) => r[i] + (r[i + 1] - r[i]) * (f - i); return q(g[j]) + (q(g[j + 1]) - q(g[j])) * (k - j); };
+    const zs = span(z0, z1, 61), bot = 0.6, us = span(0, 1, 7), hi = (z: number) => top(z) - 0.004;
+    /** Замеры кузова на семи высотах; над колесом, где арка вырезана, берутся соседние сечения */
+    const raw = us.map((u) => mend(mend(zs.map((z) => { const y = bot + (hi(z) - bot) * u, v = P.hit(0, 1, y, z); return v !== null && v > 0.6 && !(Math.abs(z - h.z) < G + 0.03 && y < 0.68) ? v : null; }), 6), 4));
+    /** В каждом сечении по замерам проведена плавная дуга, поэтому на панели нет складок. Ниже 0.6 стенка отвесная */
+    const arcs = zs.map((_, i) => {
+      const M = new THREE.Matrix3(), a = [0, 0, 0, 0, 0, 0, 0, 0, 0], r = [0, 0, 0];
+      us.forEach((u, k) => { const f = [1, u, u * u], w = k === 6 ? 5 : 1; for (let m = 0; m < 3; m++) { r[m] += w * f[m] * raw[k][i]; for (let n = 0; n < 3; n++) a[m * 3 + n] += w * f[m] * f[n]; } });
+      const c = new THREE.Vector3(...(r as V)).applyMatrix3(M.set(...(a as Parameters<THREE.Matrix3['set']>)).invert()); return [c.x, c.x + c.y / 2 + c.z / 4, c.x + c.y + c.z];
+    }), g = [0, 1, 2].map((k) => arcs.map((q) => q[k]));
+    const base = (z: number, y: number) => { const f = Math.min(59.999, Math.max(0, ((z - z0) / (z1 - z0)) * 60)), i = Math.floor(f), [p, q, r] = g.map((l) => l[i] + (l[i + 1] - l[i]) * (f - i)), t = y - bot, w = 0.05, u = Math.min(1, (t < -w ? 0 : t < w ? (t + w) ** 2 / (4 * w) : t) / (top(z) - bot)); return p * (1 - u) * (1 - 2 * u) + 4 * q * u * (1 - u) + r * u * (2 * u - 1); };
     const X = (z: number, y: number) => base(z, y) + 0.003 + W * bulge(z, y);
     const y1 = top(z1), y2 = top(z0), a0 = Math.asin((y0 - h.y) / G), A = [[z1, y0], [z1, y1], [z0, y2], [z0, y0]].map(([z, y]) => Math.atan2(y - h.y, z - h.z)); if (A[3] < 0) A[3] += Math.PI * 2;
-    const as = [a0, ...[A[1], A[2]], Math.PI - a0].flatMap((v, i, l) => (i ? span(l[i - 1], v, i === 2 ? 41 : 19).slice(1) : [v]));
+    const as = [a0, ...[A[1], A[2]], Math.PI - a0].flatMap((v, i, l) => (i ? span(l[i - 1], v, i === 2 ? 61 : 31).slice(1) : [v]));
     const edge = (a: number): P2 => { const c = Math.cos(a), s = Math.sin(a), side = Math.min(c > 0 ? (z1 - h.z) / c : 9, c < 0 ? (z0 - h.z) / c : 9); let t = side; if (s > 0) for (let k = 0; k < 12; k++) t = Math.min(side, (top(Math.min(z1, Math.max(z0, h.z + c * t))) - h.y) / s); return [h.z + c * t, Math.max(y0, h.y + s * t)]; };
     const V = [0, 0.02, 0.06, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.76, 0.84, 0.9, 0.95, 0.98, 1];
     for (const s of [-1, 1]) skin.push(loft(as.map((a): V[] => {

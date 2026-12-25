@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { dense, done, Field, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type Skin, type V } from './kit.ts';
 
 /** Концы труб обвеса */
-export const TIPS3: V[] = [[0.557, 0.2, -2.1], [0.672, 0.2, -2.07]];
+export const TIPS3: V[] = [[0.557, 0.2, -2.09], [0.672, 0.2, -2.05]];
 export function kit3(b: Body, spoiler: boolean, vent: boolean, pipes: boolean): Piece[] {
   const out: Piece[] = [], F = new Field(b.parts, (p, m) => !/^(steering|mirror|hood|trunk)/.test(p) && m !== 'glass' && m !== 'interior' && m !== 'exhaust'), P = new Field(b.parts, (p, m) => m === 'paint' && !/^(mirror|hood|trunk)/.test(p));
   const add = (part: string, mat: Skin, list: THREE.BufferGeometry[], cr = 0.5) => out.push({ part, mat, geo: done(list, cr) }), [hf, hr] = b.hubs;
@@ -43,9 +43,9 @@ export function kit3(b: Body, spoiler: boolean, vent: boolean, pipes: boolean): 
   paint.push(...sweep(1, lq, (_, u) => { const h = 0.1 * step(0.78, 0.95, u); return [[0.004, 0.045], [0.012, 0.05 + h], [0.019, 0.05 + h], [0.02, 0.045]]; }, 0.78));
   add('bumper_front', 'paint', paint, 0.45); add('bumper_front', 'skin', black); add('bumper_front', 'dark', hole); add('bumper_front', 'mesh', net); add('bumper_front', 'chrome', lamp);
   /* ---------- арки ---------- */
-  const side: THREE.BufferGeometry[] = [], slot: THREE.BufferGeometry[] = [], N = 73, W = 0.085;
+  const side: THREE.BufferGeometry[] = [], slot: THREE.BufferGeometry[] = [], N = 73, W = 0.1;
   for (const h of [hf, hr]) {
-    const fr = h === hf, A = span(fr ? -0.13 : -0.12, fr ? 1.13 : 1.12, N).map((t) => t * Math.PI), [ez, ey] = fr ? [0.45, 0.39] : [0.47, 0.425], [iz, iy] = [0.365, 0.325], low = Math.max(0.06, h.y - 0.25);
+    const fr = h === hf, A = span(fr ? -0.13 : -0.12, fr ? 1.13 : 1.12, N).map((t) => t * Math.PI), [ez, ey] = fr ? [0.455, 0.405] : [0.475, 0.435], [iz, iy] = [0.372, 0.348], low = Math.max(0.06, h.y - 0.25);
     const at = (a: number, k: number): [number, number] => [h.z + Math.cos(a) * (iz + (ez - iz) * k), Math.max(low, h.y + Math.sin(a) * (iy + (ey - iy) * k) * (Math.sin(a) < 0 ? 1.6 : 1))];
     const base = (k: number) => mend(mend(A.map((a) => { const [z, y] = at(a, k), v = P.hit(0, 1, y, z); return v !== null && v > 0.66 ? v : null; }), 4), 3), x0 = base(1), x1 = base(0.72), xm = mend(x1.map((v, i) => Math.max(v, x0[i])), 12);
     for (const s of [-1, 1]) {
@@ -65,15 +65,15 @@ export function kit3(b: Body, spoiler: boolean, vent: boolean, pipes: boolean): 
   }
   add('body', 'paint', side, 0.42); add('body', 'skin', slot);
   /* ---------- зад ---------- */
-  const rq = dense(outline(F, -1, [0.25, 0.5], hr.z - 0.36), 160), R = surf(rq, -1), rp: THREE.BufferGeometry[] = [], rb: THREE.BufferGeometry[] = [], rh: THREE.BufferGeometry[] = [], rn: THREE.BufferGeometry[] = [], tips: THREE.BufferGeometry[] = [], red: THREE.BufferGeometry[] = [], cut = Math.max(0, rq.findIndex((p) => p[0] > 0.45)) / (rq.length - 1);
+  const rq = dense(outline(F, -1, [0.25, 0.5], hr.z - 0.4), 160), R = surf(rq, -1), U = surf(dense(outline(F, -1, [0.335, 0.5], hr.z - 0.36), 160), -1) /* верх бампера, без нижней губы */, rp: THREE.BufferGeometry[] = [], rb: THREE.BufferGeometry[] = [], rh: THREE.BufferGeometry[] = [], rn: THREE.BufferGeometry[] = [], tips: THREE.BufferGeometry[] = [], red: THREE.BufferGeometry[] = [], cut = Math.max(0, rq.findIndex((p) => p[0] > 0.45)) / (rq.length - 1);
   rb.push(...sweep(-1, rq, () => [[-0.12, 0.29], [0.004, 0.29], [0.012, 0.284], [0.0, 0.17], [-0.03, 0.08], [-0.06, 0.066], [-0.12, 0.066]], -1, cut + 0.01));
   rp.push(...sweep(-1, rq, (_, u) => { const e = step(1, 0.85, u); return [[-0.12, 0.3], [0.004, 0.3], [0.01 + 0.012 * e, 0.285], [0.01 + 0.014 * e, 0.12], [0.004, 0.075], [-0.12, 0.075]]; }, cut));
   rp.push(...sweep(-1, rq, () => [[-0.05, 0.312], [0.004, 0.312], [0.03, 0.298], [0.032, 0.288], [0.0, 0.284], [-0.05, 0.284]]));
   for (const m of [1, -1]) {
     const f = (p: P2[]) => (m > 0 ? p : flip(p)), pan: P2[] = [[0.055, 0.262], [0.38, 0.262], [0.42, 0.115], [0.055, 0.115]], oval: P2[] = [[0.5, 0.225], [0.525, 0.262], [0.7, 0.262], [0.735, 0.225], [0.735, 0.175], [0.7, 0.138], [0.525, 0.138], [0.5, 0.175]], duct: P2[] = [[0.7, 0.5], [0.805, 0.52], [0.79, 0.37], [0.735, 0.345]];
     rn.push(plate(R, f(pan), -0.05, 0.03)); rb.push(frame(R, f(pan), 0.018, 0.052, 0.02)); rh.push(plate(R, f(oval), -0.03, 0.026)); rb.push(frame(R, f(oval), 0.016, 0.046, 0.02));
-    rh.push(plate(R, f(duct), -0.03, 0.006)); rp.push(frame(R, f(duct), 0.016, 0.028)); for (const y of [0.4, 0.44, 0.48]) rb.push(plate(R, f([[0.725, y], [0.8, y + 0.012], [0.8, y + 0.004], [0.725, y - 0.008]]), 0, 0.02));
-    red.push(plate(R, f([[0.45, 0.345], [0.64, 0.352], [0.655, 0.33], [0.45, 0.325]]), -0.02, 0.008));
+    rh.push(plate(U, f(duct), -0.03, 0.006)); rp.push(frame(U, f(duct), 0.016, 0.018)); for (const y of [0.4, 0.44, 0.48]) rb.push(plate(U, f([[0.725, y], [0.8, y + 0.012], [0.8, y + 0.004], [0.725, y - 0.008]]), 0, 0.014));
+    red.push(plate(U, f([[0.45, 0.345], [0.64, 0.352], [0.655, 0.33], [0.45, 0.325]]), -0.02, 0.008));
     for (const [x, lo] of [[0.024, 0.05], [0.462, 0.036]]) { const z = R(x, 0.2, 0)[2]; rb.push(panel(m * x, 0.016, [[z + 0.05, 0.285], [z - 0.045, 0.28], [z - 0.06, 0.25], [z - 0.045, lo + 0.03], [z - 0.02, lo], [z + 0.25, lo], [z + 0.3, 0.1]], 0.014)); }
     if (pipes) for (const [x, y, z] of TIPS3) { const r = 0.047, pts: P2[] = [[r * 0.82, 0.14], [r * 0.82, 0.012], [r * 0.88, 0.002], [r * 0.96, 0], [r, 0.006], [r, 0.14]]; tips.push(new THREE.LatheGeometry(pts.map(([a, c]) => new THREE.Vector2(a, c)), 36).rotateX(Math.PI / 2).translate(m * x, y, z)); rh.push(new THREE.CircleGeometry(r * 0.83, 28).rotateY(Math.PI).translate(m * x, y, z + 0.075)); }
   }
@@ -91,6 +91,7 @@ export function kit3(b: Body, spoiler: boolean, vent: boolean, pipes: boolean): 
     const over = (xs: number[], ys: number[]) => { const h: P2[] = []; xs.forEach((x, i) => { const c: P2 = [x, ys[i]]; while (h.length > 1) { const [a, m] = [h[h.length - 2], h[h.length - 1]]; if ((m[0] - a[0]) * (c[1] - a[1]) - (m[1] - a[1]) * (c[0] - a[0]) >= 0) h.pop(); else break; } h.push(c); }); return xs.map((x) => { const i = Math.max(1, h.findIndex((q) => q[0] >= x - 1e-9)), [a, m] = [h[i - 1], h[i]]; return a[1] + ((m[1] - a[1]) * (x - a[0])) / (m[0] - a[0]); }); };
     const zz = span(1.14, 1.6, 17), rows = zz.map((z, i) => { const w = 0.5 - 0.08 * (i / 16), xs = span(-w, w, nx), at = xs.map((x) => z - 0.05 * (x / w) ** 2); return { xs, at, ys: over(xs, mend(xs.map((x, k) => H.hit(1, 1, x, at[k])), 0)) }; });
     for (let k = 0; k < nx; k++) { const y = over(zz, rows.map((q) => q.ys[k])); rows.forEach((q, i) => (q.ys[k] = y[i])); }
+    for (const { ys } of rows) for (let k = 0; k < nx / 2; k++) ys[k] = ys[nx - 1 - k] = Math.max(ys[k], ys[nx - 1 - k]); // слева и справа одинаково
     cv.push(loft(rows.map(({ xs, at, ys }) => [...xs.map((x, k): V => [x, ys[k] + (k && k < nx - 1 ? 0.007 : 0.002), at[k]]), ...[...xs].reverse().map((x, k): V => [x, ys[nx - 1 - k] - 0.02, at[nx - 1 - k]])]), true, true)); add('hood', 'skin', cv, 0.6);
   }
   return out;

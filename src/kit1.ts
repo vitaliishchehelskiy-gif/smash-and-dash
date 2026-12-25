@@ -14,11 +14,11 @@ export function kit1(b: Body, spoiler: boolean, blower: boolean): Piece[] {
     const xo = X(ro), xi = X((a) => ro(a) - 0.035);
     for (const s of [-1, 1]) {
       side.push(loft(A.map((a, i): V[] => {
-        const [e, f] = [0.388, 0.356], R = ro(a), inner: [number, number] = [h.z + Math.cos(a) * e, h.y + Math.sin(a) * f], outer = at(a, R), w = W * (0.55 + 0.45 * step(1, 0.55, end(a)));
+        const [e, f] = [0.388, 0.356], lip = f - 0.032 * step(0.45, 0.95, Math.sin(a)) /* отворот закрывает кромку заводской арки */, R = ro(a), inner: [number, number] = [h.z + Math.cos(a) * e, h.y + Math.sin(a) * f], outer = at(a, R), w = W * (0.55 + 0.45 * step(1, 0.55, end(a)));
         const p = (k: number, x: number): V => [s * x, inner[1] + (outer[1] - inner[1]) * k, inner[0] + (outer[0] - inner[0]) * k], x0 = xo[i], x1 = xi[i];
-        return [p(1, x0 - 0.012), p(1, x0 + 0.006), p(0.96, x0 + 0.01), p(0.64, x1 + 0.012), p(0.52, x1 + 0.02), p(0.36, x1 + w * 0.62), p(0.18, x1 + w * 0.93), p(0.04, x1 + w), p(0, x1 + w - 0.003), p(0.01, x1 + w - 0.014), p(0, x1 + w - 0.02), p(-0.03, x1), p(0, x1 - 0.045), p(0.3, x1 - 0.045)];
+        return [p(1, x0 - 0.012), p(1, x0 + 0.006), p(0.96, x0 + 0.01), p(0.64, x1 + 0.012), p(0.52, x1 + 0.02), p(0.36, x1 + w * 0.62), p(0.18, x1 + w * 0.93), p(0.04, x1 + w), p(0, x1 + w - 0.003), p(0.01, x1 + w - 0.014), p(0, x1 + w - 0.02), [s * (x1 + 0.006), h.y + Math.sin(a) * lip, h.z + Math.cos(a) * e], [s * (x1 - 0.03), h.y + Math.sin(a) * lip, h.z + Math.cos(a) * e], p(0, x1 - 0.045), p(0.3, x1 - 0.045)];
       }), true, true));
-      for (let k = 0; k < 9; k++) { const i = Math.round(3 + (k * (N - 7)) / 8), a = A[i], R = ro(a) - 0.022, [z, y] = at(a, R); bolts.push(...bolt([s * (xo[i] + 0.0095), y, z], [s, 0, 0], 0.0065)); }
+      for (let k = 0; k < 9; k++) { const i = Math.round(3 + (k * (N - 7)) / 8), a = A[i], R = ro(a) - 0.022, [z, y] = at(a, R), g = (xi[i] + 0.002 - xo[i]) / 0.045; bolts.push(...bolt([s * ((xo[i] + xi[i]) / 2 + 0.0125), y, z], [s, g * Math.sin(a), g * Math.cos(a)], 0.0065)); }
     }
   }
   /* ---------- пороги между арками ---------- */
