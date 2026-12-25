@@ -10,8 +10,8 @@ export const paintGeo = (g: THREE.BufferGeometry, hex: number, jitter = 0) => {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv');
   return g.index ? g.toNonIndexed() : g;
 };
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paintGeo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
-const cyl = (r0: number, r1: number, h: number, x: number, y: number, z: number, c: number, n = 8) => paintGeo(new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z), c);
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: number) => paintGeo(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+export const cyl = (r0: number, r1: number, h: number, x: number, y: number, z: number, c: number, n = 8) => paintGeo(new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z), c);
 const ball = (r: number, x: number, y: number, z: number, c: number, sy = 1) => paintGeo(new THREE.SphereGeometry(r, 8, 6).scale(1, sy, 1).translate(x, y, z), c, 0.1);
 const join = (g: THREE.BufferGeometry[]) => mergeGeometries(g)!;
 

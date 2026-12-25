@@ -105,6 +105,6 @@ export class UI {
       ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="p" style="padding:.7em 1em"><span style="display:block">${t('buyFirst')}</span></div>`}</div>
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>
-      <div class="go">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div>`;
+      <div class="go gm"><div class="maps">${(['map0', 'map1'] as const).map((k, m) => btn('map:' + m, t(k), s.map === m ? '' : 'dark')).join('')}</div><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
   }
 }

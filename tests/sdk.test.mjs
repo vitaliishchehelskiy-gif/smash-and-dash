@@ -25,6 +25,7 @@ test('очки уходят целым числом, звук берётся и�
 test('битое сохранение и размер', () => {
   for (const bad of ['', 'null', '{', '[]', '{"best":"x","coins":-5,"owned":{"car1":{"up":{"nitro":99},"color":99}}}']) { const s = parse(bad); assert.equal(s.coins, 0); assert.ok(s.owned.car1.up.nitro <= 5); }
   assert.equal(parse('{"best":5}').cam, 1); assert.equal(parse(JSON.stringify({ ...fresh(), cam: 3 })).cam, 3); assert.equal(parse('{"best":5,"cam":"x"}').cam, 1);
+  assert.equal(parse('{"best":5}').map, 0); assert.equal(parse(JSON.stringify({ ...fresh(), map: 1 })).map, 1); assert.equal(parse('{"map":7}').map, 0);
   const s = fresh(); assert.ok(JSON.stringify(s).length < 10240); assert.ok(!/"lang/.test(JSON.stringify(s)));
 });
 

@@ -163,11 +163,12 @@ async function action(a: string) {
       case 'color': { const id = CARS[gIndex].id, o = save.owned[id]; if (!o) { view.setColor(+v); break; } o.color = +v; store(save); if (tune !== null) await fitItem(tryId); else { view.tune(o.tune, o.color, view.rim); ui.garage(gIndex, save); } break; }
       case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save); break; }
       case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save); break; }
+      case 'map': save.map = v === '1' ? 1 : 0; store(save); applyMap(); ui.garage(gIndex, save); break;
       case 'tune': if (mine()) await toMenu(); break;
       case 'tab': if (tune === '' && CATS.some((c) => c.id === v)) await openTab(v as Cat); break;
-      case 'item': if (tune) await fitItem(v ?? ''); break;
+      case 'item': if (tune) void fitItem(v ?? ''); break; // диски догружаются в фоне, «Купить» работает сразу
       case 'itemcolor': { const o = mine(); if (!tune || !o) break; o.tune.c[tune] = +v; store(save); await fitItem(tryId); break; }
-      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); await fitItem(r.id); break; }
+      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); void fitItem(r.id); break; }
       case 'platereset': setPlate(''); ui.plate(save, view.def.id, setPlate); break;
       case 'tuneback': if (tune) await toMenu(); else { tune = null; ui.garage(gIndex, save); } break;
       case 'settings': settingsFrom = mode; dialog = 'settings'; ui.settings(save); break;
@@ -185,6 +186,12 @@ function back() { if (dialog === 'credits') { dialog = 'settings'; ui.settings(s
 function escape() { if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
+const skies: ReturnType<typeof makeSky>[] = [];
+/** Город или загород: своё небо, отражения и окружение */
+function applyMap() {
+  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m === 1)); env = sky.env; scene.background = sky.background; scene.environment = save.quality ? env : null;
+  world.setMap(m); world.setRoad(garageRoad, 4);
+}
 function applyQuality() {
   const q = save.quality;
   renderer.setPixelRatio(Math.min(devicePixelRatio, [0.85, 1.15, 1.5][q]));
@@ -401,9 +408,9 @@ async function boot() {
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (mode === 'run') pause(); });
-  const sky = makeSky(renderer); env = sky.env; scene.background = sky.background; scene.environment = env; scene.add(camera);
+  scene.add(camera);
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
-  world.setRoad(garageRoad, 4); resize(); addEventListener('resize', resize);
+  applyMap(); resize(); addEventListener('resize', resize);
   sdk.lifecycle(() => { held = true; sound.hold(true); if (mode === 'run') pause(); }, () => { held = false; sound.hold(false); last = performance.now(); });
   sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();

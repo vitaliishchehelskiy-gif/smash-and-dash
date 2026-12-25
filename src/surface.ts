@@ -1,0 +1,70 @@
+import * as THREE from 'three';
+import { makeRng } from './rng.ts';
+
+// Общее для карт: рисованные текстуры, рельеф, вставки в шейдеры
+export const canvas = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = true) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+};
+export const noise = (c: CanvasRenderingContext2D, w: number, h: number, n: number, a: number, r: () => number) => {
+  for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 0 : 255; c.fillStyle = `rgba(${v},${v},${v},${r() * a})`; c.fillRect(r() * w, r() * h, 1 + r() * 2.5, 1 + r() * 5); }
+};
+
+/** Карта нормалей из карты высот (светлее — выше) */
+export const normalMap = (src: HTMLCanvasElement, k: number) => {
+  const w = src.width, h = src.height, a = src.getContext('2d')!.getImageData(0, 0, w, h).data, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d')!, o = x.createImageData(w, h), H = (i: number, j: number) => a[(((j + h) % h) * w + ((i + w) % w)) * 4] / 255;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const dx = (H(i - 1, j) - H(i + 1, j)) * k, dy = (H(i, j + 1) - H(i, j - 1)) * k, l = Math.hypot(dx, dy, 1), q = (j * w + i) * 4; o.data[q] = (dx / l + 1) * 127.5; o.data[q + 1] = (dy / l + 1) * 127.5; o.data[q + 2] = (1 / l + 1) * 127.5; o.data[q + 3] = 255; }
+  x.putImageData(o, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t;
+};
+export const gray = (w: number, h: number, base: number, draw: (c: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!; x.fillStyle = `rgb(${base},${base},${base})`; x.fillRect(0, 0, w, h); draw(x); return c; };
+export const data = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+/** Зерно асфальта и укатанные блестящие колеи */
+export const asphaltN = () => { const r = makeRng(6); return normalMap(gray(512, 512, 128, (c) => noise(c, 512, 512, 26000, 0.5, r)), 1.1); };
+export const asphaltR = () => { const r = makeRng(7); return data(gray(512, 512, 205, (c) => {
+  for (let l = 0; l < 4; l++) for (const o of [0.3, 0.7]) { const x = (l + o) * 128, g = c.createLinearGradient(x - 26, 0, x + 26, 0); g.addColorStop(0, 'rgba(120,120,120,0)'); g.addColorStop(0.5, 'rgba(120,120,120,.85)'); g.addColorStop(1, 'rgba(120,120,120,0)'); c.fillStyle = g; c.fillRect(x - 26, 0, 52, 512); }
+  noise(c, 512, 512, 7000, 0.12, r); })); };
+export function grassTexture() { const r = makeRng(12); return canvas(256, 256, (c) => { c.fillStyle = '#4a5a2c'; c.fillRect(0, 0, 256, 256); for (let i = 0; i < 9000; i++) { c.fillStyle = `hsla(${62 + r() * 32},${24 + r() * 20}%,${14 + r() * 22}%,.55)`; c.fillRect(r() * 256, r() * 256, 1.2, 2 + r() * 5); } }); }
+
+/** land — трасса за городом: без люка и заплат, у края пыль вместо уличной грязи */
+export function roadTexture(land = false) {
+  const r = makeRng(5);
+  return canvas(1024, 1024, (c) => { // 14 м в ширину, 12 м в длину
+    c.fillStyle = '#4b4b4c'; c.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 70000; i++) { const v = 40 + r() * 110; c.fillStyle = `rgba(${v},${v},${v * 0.97},${0.15 + r() * 0.3})`; c.fillRect(r() * 1024, r() * 1024, 1.6, 1.3); } // щебень
+    for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 150 + r() * 700, q = 60 + r() * 150, g = c.createRadialGradient(x, y, 0, x, y, q), v = r() < 0.5 ? 30 : 130; g.addColorStop(0, `rgba(${v},${v},${v},.16)`); g.addColorStop(1, `rgba(${v},${v},${v},0)`); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }
+    if (!land) for (const [x, y, w, h] of [[60, 560, 120, 240], [590, 420, 130, 170]]) { c.fillStyle = 'rgba(38,39,43,.3)'; c.fillRect(x, y, w, h); c.strokeStyle = 'rgba(25,25,28,.45)'; c.lineWidth = 3; c.strokeRect(x, y, w, h); }
+    if (!land) { c.fillStyle = '#3b3c40'; c.beginPath(); c.arc(384, 700, 27, 0, 7); c.fill(); c.strokeStyle = '#26272a'; c.lineWidth = 4; c.stroke(); }
+    for (let l = 0; l < 4; l++) for (const o of [0.3, 0.7]) { const x = (l + o) * 256, g = c.createLinearGradient(x - 45, 0, x + 45, 0); g.addColorStop(0, 'rgba(30,32,38,0)'); g.addColorStop(0.5, 'rgba(30,32,38,.28)'); g.addColorStop(1, 'rgba(30,32,38,0)'); c.fillStyle = g; c.fillRect(x - 45, 0, 90, 1024); }
+    noise(c, 1024, 1024, 5000, 0.08, r);
+    for (let i = 0; i < 14; i++) { const x = (Math.floor(r() * 4) + 0.5) * 256 + (r() - 0.5) * 30, y = 60 + r() * 880, q = 8 + r() * 22, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, 'rgba(12,12,14,.4)'); g.addColorStop(1, 'rgba(12,12,14,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); } // масло
+    c.strokeStyle = 'rgba(25,26,30,.5)'; c.lineWidth = 2;
+    for (let i = 0; i < 5; i++) { let x = r() * 1024, y = r() * 700; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 9; k++) c.lineTo((x += (r() - 0.5) * 60), (y += r() * 32)); c.stroke(); }
+    c.fillStyle = '#c9c8c2'; for (const l of [1, 2, 3]) c.fillRect(l * 256 - 5, 0, 10, 340);
+    c.fillStyle = '#b8923a'; c.fillRect(20, 0, 9, 1024); c.fillStyle = '#c9c8c2'; c.fillRect(995, 0, 9, 1024);
+    for (let i = 0; i < 5200; i++) { const x = [24, 256, 512, 768, 1000][Math.floor(r() * 5)] + (r() - 0.5) * 14; c.fillStyle = `rgba(72,72,72,${r() * 0.75})`; c.fillRect(x, r() * 1024, 1 + r() * 2.5, 1 + r() * 5); } // стёртая краска
+    for (const x of [6, 1018]) { const g = c.createLinearGradient(x - 40, 0, x + 40, 0); g.addColorStop(0, 'rgba(24,20,16,0)'); g.addColorStop(0.5, land ? 'rgba(120,104,80,.55)' : 'rgba(24,20,16,.55)'); g.addColorStop(1, 'rgba(24,20,16,0)'); c.fillStyle = g; c.fillRect(x - 40, 0, 80, 1024); } // грязь у бордюра
+  });
+}
+
+/** Вставки в шейдер материала: vW — точка мира, ns — плавный шум */
+const NOISE = `varying vec3 vW; float hs(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
+  float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }\n`;
+export type Patch = [string, string][];
+export const extend = <T extends THREE.Material>(m: T, key: string, frag: Patch): T => {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 wp = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        wp = instanceMatrix * wp;
+      #endif
+      vW = (modelMatrix * wp).xyz;`);
+    s.fragmentShader = NOISE + frag.reduce((f, [a, b]) => f.replace(`#include <${a}>`, `#include <${a}>\n${b}`), s.fragmentShader);
+  };
+  m.customProgramCacheKey = () => key; return m;
+};
+
+/** ry — поворот относительно дороги, near — мелочь, которую вдали не рисуем */
+export interface Slot { s: number; d: number; kind: string; ry: number; sc: number; tint: number; y: number; near: boolean; /** вытянуть вдоль дороги до этой отметки (провода) */ to?: number }
