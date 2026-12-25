@@ -11,7 +11,7 @@ import { kit3, TIPS3 } from './kit3.ts';
 import { kit2 } from './kit2.ts';
 import { kit4 } from './kit4.ts';
 import { kit5 } from './kit5.ts';
-import { hood, kit, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } from './kit.ts';
+import { hood, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
 import { CARS, TRAFFIC, type CarDef } from './config.ts';
@@ -46,16 +46,15 @@ const DEEP: Record<string, number> = { car3: 0.5, car4: 0.8, car5: 0.45 };
 /** На сколько метров убрать колёса внутрь, чтобы шина не протыкала крыло: спереди, спереди на радиан поворота, сзади. Ключ: машина, обвес, посадка */
 const TUCK: Record<string, [number, number, number]> = {
   'car1,,low': [0, 0.02, 0], 'car1,,stance': [0, 0.07, 0], 'car1,daytona,sport': [0.002, 0.03, 0], 'car1,daytona,low': [0.011, 0.11, 0],
-  'car1,daytona,stance': [0.011, 0.17, 0], 'car1,wide,low': [0.011, 0.08, 0], 'car1,wide,stance': [0.011, 0.14, 0], 'car2,,stance': [0, 0.02, 0],
-  'car2,drift,sport': [0, 0, 0.024], 'car2,drift,low': [0.002, 0, 0], 'car2,drift,stance': [0.028, 0.14, 0.02], 'car2,wide,sport': [0, 0, 0.004],
-  'car2,wide,low': [0.02, 0.04, 0.025], 'car2,wide,stance': [0.023, 0.15, 0.014], 'car3,,sport': [0.001, 0.09, 0.009], 'car3,,low': [0.008, 0.14, 0],
+  'car1,daytona,stance': [0.011, 0.17, 0], 'car2,,stance': [0, 0.02, 0],
+  'car2,drift,sport': [0, 0, 0.024], 'car2,drift,low': [0.002, 0, 0], 'car2,drift,stance': [0.028, 0.14, 0.02],
+  'car3,,sport': [0.001, 0.09, 0.009], 'car3,,low': [0.008, 0.14, 0],
   'car3,,stance': [0, 0.23, 0], 'car3,ring,': [0, 0.1, 0], 'car3,ring,sport': [0, 0.2, 0], 'car3,ring,low': [0, 0.24, 0],
-  'car3,ring,stance': [0, 0.24, 0], 'car3,wide,': [0, 0.16, 0], 'car3,wide,sport': [0, 0.24, 0], 'car3,wide,low': [0, 0.24, 0],
-  'car3,wide,stance': [0, 0.24, 0], 'car4,,low': [0, 0.12, 0], 'car4,,stance': [0.005, 0.18, 0], 'car4,auto,low': [0, 0.12, 0],
-  'car4,auto,stance': [0.005, 0.18, 0], 'car4,wide,sport': [0.025, 0.05, 0.018], 'car4,wide,low': [0.025, 0.19, 0.025], 'car4,wide,stance': [0.025, 0.24, 0.024],
+  'car3,ring,stance': [0, 0.24, 0],
+  'car4,,low': [0, 0.12, 0], 'car4,,stance': [0.005, 0.18, 0], 'car4,auto,low': [0, 0.12, 0],
+  'car4,auto,stance': [0.005, 0.18, 0],
   'car5,,sport': [0, 0.13, 0], 'car5,,low': [0.023, 0.04, 0], 'car5,,stance': [0, 0.21, 0.003], 'car5,lemans,sport': [0, 0.14, 0],
-  'car5,lemans,low': [0.009, 0.1, 0], 'car5,lemans,stance': [0.018, 0.1, 0], 'car5,wide,sport': [0, 0.12, 0], 'car5,wide,low': [0, 0.24, 0],
-  'car5,wide,stance': [0, 0.24, 0],
+  'car5,lemans,low': [0.009, 0.1, 0], 'car5,lemans,stance': [0.018, 0.1, 0],
 };
 /** Тонировка: прозрачность, цвет */
 const TINT: Record<string, [number, number]> = { light: [0.62, 0x080d10], dark: [0.86, 0x040607], limo: [0.985, 0x010102], gold: [0.9, 0x6b4208], blue: [0.88, 0x06234f], violet: [0.88, 0x2a0b50] };
@@ -136,8 +135,8 @@ export class CarView {
     if (fresh('vinyl', v('vinyl') + n('vinyl') + (v('vinyl') === 'number' ? num : ''))) { const t = v('vinyl') ? vinyl(this.def, v('vinyl'), cat('vinyl').colors![n('vinyl')], num) : null; for (const m of this.paint) { const u = m.userData.fx as PaintFx; u.uVin.value?.dispose(); u.uVin.value = t; u.uOn.value = t ? 1 : 0; u.uHalf.value = this.def.half[1]; } }
     if (this.rim !== rim || fresh('rim', String(n('rim')))) { this.keys.rim = String(n('rim')); this.rim = rim; this.setRims(rim, n('rim')); this.keys.cal = '?'; }
     if (fresh('cal', v('cal'))) paintCal(this.hubs, hexOf('cal', v('cal')) ?? null);
-    const [low, out, camber] = STANCE[v('stance')], drop = low < 0 ? low * (DEEP[id] ?? 1) : low, wide = { wide: 0.045, drift: 0.065, daytona: 0.04, ring: 0.03, lemans: -0.015 }[v('kit')] ?? 0; this.drop = drop;
-    const st = v('stance'), full = v('kit') === 'wide' || FULL[v('kit')] ? v('kit') : ''; this.tuck = TUCK[[id, full, st].join()] ?? [0, 0, 0];
+    const [low, out, camber] = STANCE[v('stance')], drop = low < 0 ? low * (DEEP[id] ?? 1) : low, wide = { drift: 0.065, daytona: 0.04, ring: 0.03, lemans: -0.015 }[v('kit')] ?? 0; this.drop = drop;
+    const st = v('stance'), full = v('kit'); this.tuck = TUCK[[id, full, st].join()] ?? [0, 0, 0];
     for (const h of this.hubs) { const q = h.left ? 1 : -1; h.axle.position.set(0, h.at.y + Math.sin(camber) * h.w * 0.28, h.at.z); h.axle.userData.x = h.at.x + q * (out + wide); h.axle.rotation.z = q * camber; } this.seat();
     if (fresh('tint', v('tint'))) { const t = TINT[v('tint')]; this.tint = t ? t[0] : this.def.fit ? 0.72 : 0.4; for (const g of this.glass) { g.color.set(t ? t[1] : this.def.fit ? 0x05080a : 0x0c1418); g.opacity = this.tint; } }
     this.lamp2 = hexOf('lamp', v('lamp')) ?? ''; if (fresh('lamp', v('lamp'))) for (const m of this.lights) { const b = (m.userData.lamp ??= { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(b.c); m.emissiveIntensity = b.i; if (this.lamp2) { m.emissive.set(this.lamp2); m.emissiveIntensity = m.map ? 0.75 : 0.32; } }
@@ -145,10 +144,10 @@ export class CarView {
     this.flame = hexOf('flame', v('flame')) ?? '#5aa6ff'; this.smoke = hexOf('smoke', v('smoke')) ?? '';
     this.stockParts(!!v('wing') || !!FULL[v('kit')], !!v('pipe') || v('kit') === 'ring'); this.custom = !!v('pipe'); this.tips = v('kit') === 'ring' && !v('pipe') ? TIPS3.flatMap(([x, y, z]): V[] => [[x, y, z], [-x, y, z]]) : tipsOf(id, v('pipe'));
     const body: Body = { id, parts: this.parts, hubs: ['fr', 'rr'].map((w) => { const h = this.hubs.find((q) => q.pivot.name === 'wheel_' + w)!; return { x: h.at.x, y: h.at.y, z: h.at.z, R: h.R }; }) };
-    for (const [c, make] of [['wing', wing], ['hood', hood], ['kit', kit], ['pipe', pipe]] as const) {
+    for (const [c, make] of [['wing', wing], ['hood', hood], ['kit', null], ['pipe', pipe]] as const) {
       const k = v(c), item = cat(c).items.find((i) => i.id === k), colored = c === 'pipe' ? 0 : item?.skins?.[n(c)] ?? n(c), full = c === 'kit' ? FULL[k] : undefined, float = !!full && !v('wing'), engine = !!full && !v('hood'), exh = !!full && !v('pipe'); if (!fresh(c, k + colored + float + engine + exh)) continue; // если спойлер, капот или выхлоп куплен отдельно, такая же деталь обвеса не ставится
       for (const m of this.added.get(c) ?? []) m.removeFromParent(); this.added.delete(c); if (c === 'hood') { for (const [m, a] of this.swapped) m.material = a; this.swapped = []; } if (c === 'kit') { for (const [m, a] of this.trims) m.material = a; this.trims = []; } if (!k) continue;
-      const skin = colored === 0 && c !== 'pipe' ? this.paint[0] : colored === 2 ? carbonMat(!!full) : skinMat(full ? 'satin' : 'skin'), key = [id, c, k, float, engine, exh].join(); let list = pieces.get(key); if (!list) pieces.set(key, (list = full ? full.make(body, float, engine, exh) : make(body, k)));
+      const skin = colored === 0 && c !== 'pipe' ? this.paint[0] : colored === 2 ? carbonMat(!!full) : skinMat(full ? 'satin' : 'skin'), key = [id, c, k, float, engine, exh].join(); let list = pieces.get(key); if (!list) pieces.set(key, (list = full ? full.make(body, float, engine, exh) : make!(body, k)));
       if (full) for (const [part, re, own] of full.trims) this.parts.get(part)?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.tuned && re.test((m.material as THREE.Material).name)) { this.trims.push([m, m.material as THREE.Material]); m.material = own ? this.paint[0] : colored ? skin : skinMat('satin'); } }); // хром и зеркала под обвес
       if (c === 'hood' && (k === 'carbon' || colored)) this.parts.get('hood')?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'paint') { this.swapped.push([m, m.material as THREE.Material]); m.material = k === 'carbon' && !colored ? carbonMat() : skin; } });
       const inv = new THREE.Matrix4(); this.added.set(c, list.map((p) => { const m = new THREE.Mesh(p.geo, p.mat === 'skin' ? skin : p.mat === 'paint' ? this.paint[0] : skinMat(p.mat)), o = this.parts.get(p.part) ?? this.parts.get('body')!; inv.copy(this.home.get(o.name)!).invert(); m.applyMatrix4(inv); m.castShadow = m.receiveShadow = true; m.userData.tuned = true; o.add(m); return m; }));

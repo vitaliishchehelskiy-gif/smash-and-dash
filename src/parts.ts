@@ -1,4 +1,4 @@
-// Каталог тюнинга: разделы, товары, цены. Купленное подходит ко всем машинам, на езду не влияет.
+// Каталог тюнинга: разделы, товары, цены. Обвес у каждой машины свой, остальное подходит ко всем. На езду не влияет.
 import { FINISH, RIMS, type CarDef } from './config.ts';
 export type Cat = 'paint' | 'vinyl' | 'rim' | 'tint' | 'lamp' | 'neon' | 'stance' | 'cal' | 'wing' | 'hood' | 'kit' | 'pipe' | 'flame' | 'smoke' | 'plate';
 type L = { ru: string; en: string };
@@ -24,7 +24,7 @@ export const CATS: CatDef[] = [
   { id: 'stance', name: L('Посадка', 'Stance'), view: 'wheel', items: [it('sport', 'Спорт', 'Sport', 1500), it('low', 'Низкая', 'Low', 3000), it('stance', 'Стенс', 'Stanced', 5000), it('lift', 'Высокая', 'Lifted', 2500)] },
   { id: 'wing', name: L('Спойлер', 'Spoiler'), view: 'rear', colors: SKIN, items: [it('lip', 'Кромка', 'Lip', 900), it('duck', 'Утиный хвост', 'Ducktail', 1800), it('arch', 'Дуга', 'Arch', 2600), it('gt', 'Гоночное крыло', 'GT wing', 5000), it('double', 'Двойное крыло', 'Double wing', 8000)] },
   { id: 'hood', name: L('Капот', 'Hood'), view: 'front', colors: SKIN, items: [it('carbon', 'Лёгкий', 'Lightweight', 2500), it('scoop', 'Воздухозаборник', 'Scoop', 1800), it('twin', 'Две ноздри', 'Nostrils', 2000), it('cowl', 'Горб', 'Cowl', 2400), it('vents', 'Жабры', 'Vents', 2800), it('blower', 'Компрессор', 'Blower', 9000, { not: ['car5'] })] },
-  { id: 'kit', name: L('Обвес', 'Body kit'), view: 'side', colors: SKIN, items: [it('lip', 'Губа', 'Front lip', 1500), it('auto', 'Автобан', 'Autobahn', 10000, { not: ['car1', 'car2', 'car3', 'car5'], skins: [1, 0, 2] }), it('drift', 'Дрифт', 'Drift', 14000, { not: ['car1', 'car3', 'car4', 'car5'], skins: [1, 0, 2] }), it('daytona', 'Дайтона', 'Daytona', 12000, { not: ['car2', 'car3', 'car4', 'car5'], skins: [1, 0, 2] }), it('ring', 'Нюрбург', 'Nurburg', 14000, { not: ['car1', 'car2', 'car4', 'car5'], skins: [1, 0, 2] }), it('lemans', 'Ле-Ман', 'Le Mans', 18000, { not: ['car1', 'car2', 'car3', 'car4'], skins: [1, 0, 2] }), it('sport', 'Спорт', 'Sport', 4000), it('race', 'Гоночный', 'Race', 8000), it('wide', 'Широкий', 'Widebody', 12000)] },
+  { id: 'kit', name: L('Обвес', 'Body kit'), view: 'side', colors: SKIN, items: [it('auto', 'Автобан', 'Autobahn', 10000, { not: ['car1', 'car2', 'car3', 'car5'], skins: [1, 0, 2] }), it('drift', 'Дрифт', 'Drift', 14000, { not: ['car1', 'car3', 'car4', 'car5'], skins: [1, 0, 2] }), it('daytona', 'Дайтона', 'Daytona', 12000, { not: ['car2', 'car3', 'car4', 'car5'], skins: [1, 0, 2] }), it('ring', 'Нюрбург', 'Nurburg', 14000, { not: ['car1', 'car2', 'car4', 'car5'], skins: [1, 0, 2] }), it('lemans', 'Ле-Ман', 'Le Mans', 18000, { not: ['car1', 'car2', 'car3', 'car4'], skins: [1, 0, 2] })] },
   { id: 'pipe', name: L('Выхлоп', 'Exhaust'), view: 'rear', items: [it('big', 'Большие трубы', 'Big bore', 1200), it('twin', 'Четыре трубы', 'Quad tips', 2200), it('black', 'Чёрный', 'Black', 2600), it('titan', 'Титан', 'Titanium', 4500), it('center', 'По центру', 'Center exit', 3500), it('side', 'Боковой', 'Side pipes', 6000)] },
   { id: 'tint', name: L('Тонировка', 'Tint'), view: 'side', items: [it('light', 'Светлая', 'Light', 500), it('dark', 'Тёмная', 'Dark', 1000), it('limo', 'Глухая', 'Blackout', 2000), it('gold', 'Золотая', 'Gold', 4000), it('blue', 'Синяя', 'Blue', 3000), it('violet', 'Фиолетовая', 'Violet', 3000)] },
   { id: 'lamp', name: L('Фары', 'Headlights'), view: 'front', items: hues(900, ['orange', 'cyan']) },
@@ -33,6 +33,8 @@ export const CATS: CatDef[] = [
   { id: 'smoke', name: L('Дым шин', 'Tire smoke'), view: 'rear', items: hues(1500, ['white'], 6000) },
   { id: 'plate', name: L('Номер', 'Plate'), view: 'rear', items: [] },
 ];
+/** Общие обвесы, которых больше нет: сколько вернуть тем, кто их купил */
+export const GONE: Record<string, number> = { 'kit:lip': 1500, 'kit:sport': 4000, 'kit:race': 8000, 'kit:wide': 12000 };
 export const cat = (id: string) => CATS.find((c) => c.id === id)!;
 export const hexOf = (c: Cat, id: string) => cat(c).items.find((i) => i.id === id)?.hex;
 export const PLATES: Record<string, string> = { car1: 'GROM 69', car2: 'KRP 325', car3: 'OSA 200', car4: 'BRN 700', car5: 'KMT 910' };

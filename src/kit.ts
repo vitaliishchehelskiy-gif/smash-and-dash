@@ -66,7 +66,6 @@ export function loft(rows: V[][], ring = false, caps = false, out: V = [0, 1, 0]
 }
 export const box = (a: V, b: V) => new THREE.BoxGeometry(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2])).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
 /** Пластина: контур в плоскости (z, y), толщина по x */
-const slab = (x: number, th: number, pts: [number, number][]) => { const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y))); return new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false }).rotateY(Math.PI / 2).translate(x - th / 2, 0, 0); };
 /** Пластина со скруглёнными углами, фаской и вырезами */
 export function panel(x: number, th: number, pts: [number, number][], r = 0.012, holes: [number, number][][] = []) {
   const draw = <T extends THREE.Path>(p: T, l: [number, number][], rad: number) => { const q = l.map(([z, y]) => new THREE.Vector2(-z, y)), n = q.length; q.forEach((c, i) => { const a = q[(i + n - 1) % n], b = q[(i + 1) % n], k = (v: THREE.Vector2) => c.clone().lerp(v, Math.min(0.5, rad / Math.max(1e-6, c.distanceTo(v)))), A = k(a), B = k(b); if (i) p.lineTo(A.x, A.y); else p.moveTo(A.x, A.y); p.quadraticCurveTo(c.x, c.y, B.x, B.y); }); p.closePath(); return p; };
@@ -227,72 +226,6 @@ export function outline(F: Field, s: 1 | -1, at: [number, number], end: number):
     q = q.map((v, i): [number, number] => i === n - 1 ? v : i === 0 ? [0, (q[0][1] + q[1][1]) / 2] : [(q[i - 1][0] + v[0] * 2 + q[i + 1][0]) / 4, (q[i - 1][1] + v[1] * 2 + q[i + 1][1]) / 4]);
   }
   return q;
-}
-export function kit(b: Body, kind: string): Piece[] {
-  const d = DIM[b.id], out: Piece[] = [], race = kind === 'race', wide = kind === 'wide', F = new Field(b.parts, (p, m) => !/^(steering|mirror|top|hood|trunk)/.test(p) && m !== 'glass' && m !== 'interior');
-  const add = (part: string, mat: Skin, list: THREE.BufferGeometry[], cr = 0.6) => { if (list.length) out.push({ part, mat, geo: done(list, cr) }); };
-  /** Полоса вдоль контура бампера; sec — сечение: [наружу от бампера, высота], низ всегда горизонтальный */
-  const ribbon = (s: 1 | -1, q: [number, number][], from: number, sec: (t: number) => [number, number][]) => {
-    const n = q.length, nor = q.map((_, i) => { const a = q[Math.max(0, i - 1)], c = q[Math.min(n - 1, i + 1)], dx = i ? c[0] - a[0] : 1, dz = i ? c[1] - a[1] : 0, l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; }); // наружу: вперёд и вбок
-    const row = (i: number, m: number): V[] => { const e = Math.min(1, (n - 1 - i) / 7), t = e * e * (3 - 2 * e); return sec(t).map(([o, y]) => [m * Math.max(0, q[i][0] + nor[i][0] * o), y, s * (q[i][1] + nor[i][1] * o)] as V); };
-    const all = q.map((_, i) => i), use = all.filter((i) => q[i][0] >= from);
-    return from ? [1, -1].map((m) => loft(use.map((i) => row(i, m)), true, true)) : [loft([...all.slice(1).reverse().map((i) => row(i, -1)), ...all.map((i) => row(i, 1))], true, true)];
-  };
-  const skirt = (s: 1 | -1, e: Edge, end: number, over: number) => { const q = outline(F, s, e.at, end), Y = e.y; return { q, geo: ribbon(s, q, e.from ?? 0, (t) => { const o = 0.008 + (over - 0.008) * t; return [[-0.11, e.top + 0.002], [0.004, e.top + 0.002], [0.008, e.top - 0.002], [0.008 + (o - 0.008) * 0.35, Y + (e.top - Y) * 0.45], [o, Y + 0.012], [o - 0.002, Y + 0.003], [o - 0.008, Y], [-0.13, Y]]; }) }; };
-  const plate = (s: 1 | -1, q: [number, number][], from: number, y: number, over: number) => ribbon(s, q, from, (t) => { const o = 0.012 + (over - 0.012) * t; return [[-0.12, y], [o - 0.003, y], [o, y - 0.005], [o - 0.003, y - 0.011], [-0.12, y - 0.011]]; });
-  const fz = b.hubs[0].z + b.hubs[0].R + (wide ? 0.065 : 0.075), bz = b.hubs[1].z - b.hubs[1].R - (wide ? 0.065 : 0.075), f = skirt(1, d.front, fz, 0.026);
-  const own = !!d.rear.from; // у Осы губа заводская: под неё идёт только тёмная пластина
-  if (!own) add('bumper_front', 'skin', f.geo); const over = race ? 0.085 : wide ? 0.055 : kind === 'sport' ? 0.045 : 0.034, sy = d.front.y + 0.002, blade = plate(1, f.q, 0, sy, over), bolts: THREE.BufferGeometry[] = [];
-  /** Точка контура бампера на расстоянии o наружу; u — место вдоль контура 0…1 */
-  const along = (q: [number, number][], u: number, o: number): [number, number] => { const i = Math.round(u * (q.length - 1)), a = q[Math.max(0, i - 1)], c = q[Math.min(q.length - 1, i + 1)], dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz) || 1; return [q[i][0] - (dz / l) * o, q[i][1] + (dx / l) * o]; };
-  for (const u of kind === 'lip' ? [] : [0.12, 0.27, 0.42, 0.57]) for (const m of [-1, 1]) { const [x, z] = along(f.q, u, over * 0.72); bolts.push(...bolt([m * x, sy, z], [0, 1, 0], 0.005)); }
-  if (race) for (const m of [-1, 1]) { // боковой гребень на углу сплиттера и тяга к бамперу
-    const [x, z] = along(f.q, 0.74, 0.05); blade.push(panel(m * x, 0.007, [[z + 0.03, sy - 0.006], [z + 0.012, sy + 0.036], [z - 0.13, sy + 0.062], [z - 0.15, sy - 0.006]], 0.014));
-    const rx = Math.min(0.42, f.q[f.q.length - 1][0] * 0.5), [, ez] = along(f.q, f.q.findIndex((p) => p[0] >= rx) / (f.q.length - 1), over * 0.75), ty = d.front.top + 0.075, tz = [0, 0.012, -0.012].map((k) => F.hit(2, 1, rx, ty + k)).find((v) => v !== null);
-    if (tz != null && ez - tz < 0.3) { const A = new THREE.Vector3(m * rx, sy + 0.012, ez), B = new THREE.Vector3(m * rx, ty, tz), D = B.clone().sub(A), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.clone().normalize()), rod = (r: number, l: number, t: number) => new THREE.CylinderGeometry(r, r, l, 12).applyQuaternion(q).translate(...A.clone().addScaledVector(D, t).toArray()); bolts.push(rod(0.0042, D.length(), 0.5), rod(0.0075, 0.03, 0.16), rod(0.0075, 0.03, 0.84), ...bolt([m * rx, sy, ez], [0, 1, 0], 0.0085), new THREE.CylinderGeometry(0.011, 0.011, 0.012, 16).rotateX(Math.PI / 2).translate(m * rx, ty, tz + 0.002)); }
-  }
-  add('bumper_front', 'carbon', blade); if (bolts.length) add('bumper_front', 'steel', bolts); if (kind === 'lip') return out;
-  // пороги: прямая полка от арки до арки
-  const side: THREE.BufferGeometry[] = [], sd: THREE.BufferGeometry[] = [], sb: THREE.BufferGeometry[] = [], z0 = b.hubs[0].z - b.hubs[0].R - 0.07, z1 = b.hubs[1].z + b.hubs[1].R + 0.07, zs = span(z0, z1, 33), Y = d.sill;
-  const raw = mend(zs.map((z) => { let v: number | null = null; for (const q of [0.02, 0.05, 0.08, 0.11]) { const h = F.hit(0, 1, Y + q, z); if (h !== null && h > (v ?? 0.5)) v = h; } return v; }), 1), xb = mend(raw, 14).map((x, i) => Math.max(x, raw[i]) + 0.002);
-  for (const s of [-1, 1] as const) {
-    const shelf = (sec: (k: number) => [number, number][]) => loft(zs.map((z, i): V[] => { const e = Math.min(1, i / 3, (32 - i) / 3), k = e * e * (3 - 2 * e); return sec(k).map(([o, y]) => [s * (xb[i] + o), y, z] as V); }), true, true);
-    side.push(shelf((k) => { const o = 0.012 + 0.018 * k; return [[-0.08, Y + 0.092], [0.004, Y + 0.092], [0.008, Y + 0.088], [0.008 + (o - 0.008) * 0.4, Y + 0.04], [o, Y + 0.014], [o - 0.002, Y + 0.004], [o - 0.008, Y], [-0.12, Y]]; }));
-    sd.push(shelf((k) => { const o = 0.014 + (race ? 0.055 : 0.032) * k; return [[-0.1, Y + 0.002], [o - 0.003, Y + 0.002], [o, Y - 0.003], [o - 0.003, Y - 0.009], [-0.1, Y - 0.009]]; }));
-    if (race) { const x = s * (xb[26] + 0.05), z = zs[29]; sd.push(panel(x, 0.007, [[z + 0.17, Y - 0.006], [z + 0.13, Y + 0.012], [z + 0.02, Y + 0.085], [z - 0.012, Y + 0.09], [z - 0.02, Y - 0.006]], 0.014)); }
-    for (let i = 5; i < 28; i += 7) sb.push(...bolt([s * (xb[i] + (race ? 0.05 : 0.036)), Y + 0.002, zs[i]], [0, 1, 0], 0.0048));
-  }
-  add('body', 'skin', side); add('body', 'carbon', sd); add('body', 'steel', sb);
-  // зад: юбка по кромке бампера, под ней тёмная панель с ровным рядом рёбер
-  const r = skirt(-1, d.rear, bz, 0.018), back: THREE.BufferGeometry[] = [], Yr = d.rear.from ? 0.115 : d.rear.y, zAt = (x: number) => { let i = 1; while (i < r.q.length - 1 && r.q[i][0] < x) i++; const [a, c] = [r.q[i - 1], r.q[i]]; return a[1] + ((c[1] - a[1]) * (x - a[0])) / (c[0] - a[0] || 1); };
-  if (!d.rear.from) add('bumper_rear', 'skin', r.geo);
-  const under = d.pipe[1] < d.rear.y, half = d.rear.from ? 0.16 : under ? d.pipe[0] - 0.12 : race ? 0.48 : 0.36, m = d.rear.from || half < 0.25 ? 3 : under ? 5 : race ? 6 : 5, H = race ? 0.075 : 0.055, zr = Math.min(...[0, half / 2, half].map(zAt)) - (d.rear.from ? 0.02 : 0);
-  const own3 = !!d.rear.from, T = own3 ? 0 : H * 0.8, zb = -zr - (race ? 0.02 : 0.004), floor = (z: number) => Yr - T * ease((z - zb) / 0.34);
-  if (!own3) { // тоннель: поднимается к заднему краю, снизу видны рёбра
-    const X = span(-half - 0.035, half + 0.035, 5); back.push(loft([...span(zb, zb + 0.36, 13).map((z) => ({ z, h: 0 })), { z: zb + 0.36, h: 0.012 }, ...span(zb + 0.36, zb, 13).map((z) => ({ z, h: 0.008 })), { z: zb - 0.004, h: 0.004 }, { z: zb, h: 0 }].map(({ z, h }) => X.map((x): V => [x, floor(z) + h, z])), false, false, [0, -1, 0]));
-    if (race) for (const l of [1, -1]) back.push(...plate(-1, r.q, 0.5, Yr + 0.002, 0.05).slice(l > 0 ? 0 : 1, l > 0 ? 1 : 2));
-  }
-  for (const x of span(-half, half, m)) { const e = Math.abs(x) > half - 0.01 && !own3, lo = Yr - H - (e ? 0.006 : 0); back.push(own3 ? slab(x, 0.009, [[-zr + 0.33, Yr], [zb, Yr], [zb, Yr - H * 0.55], [-zr + 0.03, Yr - H], [-zr + 0.24, Yr - H]]) : panel(x, e ? 0.011 : 0.007, [[zb + 0.34, Yr - T + 0.004], [zb + 0.17, floor(zb + 0.17) + 0.004], [zb + 0.006, Yr + 0.004], [zb - (e ? 0.016 : 0.004), Yr - 0.012], [zb + 0.012, lo + 0.014], [zb + 0.05, lo], [zb + 0.33, lo]], 0.012)); }
-  add('bumper_rear', 'carbon', back);
-  if (race && !own3 && !under) { // гоночный фонарь между центральными рёбрами
-    const y = Yr - 0.026, z = zb - 0.004; add('bumper_rear', 'dark', [box([-0.034, y - 0.02, z - 0.006], [0.034, y + 0.03, z + 0.05])]); add('bumper_rear', 'belt', [box([-0.028, y - 0.014, z - 0.009], [0.028, y + 0.016, z])]);
-  }
-  if (wide) { // расширители арок: кромка идёт по крылу и не заходит на капот, наружный край плоский
-    const fl: THREE.BufferGeometry[] = [], seal: THREE.BufferGeometry[] = [], riv: THREE.BufferGeometry[] = [], N = 45;
-    for (const h of b.hubs) {
-      const R = h.R, front = h === b.hubs[0], G = R + 0.045, low = front ? [d.rear.from ? 0.14 : d.front.y, Y] : [Y, d.rear.from ? 0.14 : d.rear.y], ang = (v: number) => Math.asin(Math.max(-0.62, Math.min(0.2, (v - h.y) / G))), as = span(ang(low[0]), Math.PI - ang(low[1]), N), X = (a: number, r: number) => { const v = F.hit(0, 1, h.y + Math.sin(a) * r, h.z + Math.cos(a) * r); return v !== null && v > 0.55 ? v : null; };
-      const far = as.map((a) => { let best = 0, ok = G + 0.055; for (let r = G; r <= G + 0.08; r += 0.005) { const x = X(a, r); if (x === null) continue; if (x > best) best = x; if (x < best - 0.022) break; ok = r; } return ok; });
-      const B = Math.max(0.055, Math.min(0.08, Math.min(...far.slice(5, -5)) - G)); // ширина кромки одинаковая по всей арке
-      const at = (k: number) => mend(as.map((a) => X(a, G + B * k)), 6), xo = at(1), xm = at(0.6), xi = at(0.2), top = as.map((_, i) => Math.max(xo[i], xm[i], xi[i])), hi = Math.max(...top), lip = mend(top.map((x) => x * 0.5 + hi * 0.5 + 0.03), 8);
-      for (const s of [-1, 1] as const) fl.push(loft(as.map((a, i): V[] => { const c = Math.cos(a), q = Math.sin(a), floor = c > 0 ? low[0] : low[1], P = (k: number, x: number): V => [s * x, Math.max(floor, h.y + q * (G + B * k)), h.z + c * (G + B * k)], A = Math.max(xo[i], xm[i] - 0.004), L = lip[i]; return [P(1, A - 0.05), P(1, A + 0.004), P(0.96, A + 0.008), P(0.6, A + 0.008 + (L - A - 0.008) * 0.62), P(0.28, L - 0.003), P(0.1, L), P(0.02, L - 0.003), P(0, L - 0.01), P(0, L - 0.09)]; }), true, true, [s, 0, 0]));
-      for (const s of [-1, 1] as const) {
-        if (!own3) seal.push(loft(as.map((a, i): V[] => { const c = Math.cos(a), q = Math.sin(a), fl0 = c > 0 ? low[0] : low[1], A = Math.max(xo[i], xm[i] - 0.004); return [[1.0, -0.04], [0.985, 0.006], [1.015, 0.007], [1.045, 0.004], [1.055, -0.04]].map(([k, o]): V => [s * (A + o), Math.max(fl0, h.y + q * (G + B * k)), h.z + c * (G + B * k)]); }), true, true, [s, 0, 0]));
-        for (let i = 4; i < N - 3; i += 4) { const a = as[i], c = Math.cos(a), q = Math.sin(a), A = Math.max(xo[i], xm[i] - 0.004), L = lip[i], k = 0.8, t = (0.96 - k) / 0.36, x = A + 0.008 + (L - A - 0.008) * 0.62 * t, sl = ((L - A - 0.008) * 0.62) / (0.36 * B); if (h.y + q * (G + B * k) > (c > 0 ? low[0] : low[1]) + 0.02) riv.push(...bolt([s * x, h.y + q * (G + B * k), h.z + c * (G + B * k)], [s, q * sl, c * sl], 0.0062)); }
-      }
-    }
-    add('body', 'skin', fl, 0.9); add('body', 'dark', seal, 0.9); add('body', 'steel', riv);
-  }
-  return out;
 }
 
 export type P2 = [number, number];

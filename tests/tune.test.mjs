@@ -34,3 +34,11 @@ test('тюнинг: «Дайтона» только для Громилы', () =
 test('тюнинг: «Нюрбург» только для Осы', () => {
   const k = CATS.find((c) => c.id === 'kit'), a = k.items.find((i) => i.id === 'ring'); assert.deepEqual(a.not, ['car1', 'car2', 'car4', 'car5']); assert.deepEqual([...a.skins].sort(), k.colors.map((_, i) => i));
 });
+test('тюнинг: у каждой машины ровно один обвес и он только её', () => {
+  const k = CATS.find((c) => c.id === 'kit').items, ids = ['car1', 'car2', 'car3', 'car4', 'car5'];
+  assert.equal(k.length, 5); assert.equal(new Set(ids.map((id) => { const mine = k.filter((i) => !i.not?.includes(id)); assert.equal(mine.length, 1, id); return mine[0].id; })).size, 5);
+});
+test('тюнинг: за убранные общие обвесы монеты возвращаются один раз', () => {
+  const s = parse(JSON.stringify({ ...fresh(), coins: 100, parts: ['kit:wide', 'kit:lip', 'wing:gt'], owned: { car1: { up: {}, color: 0, tune: { t: { kit: 'wide', wing: 'gt' }, c: {}, plate: '' } } } }));
+  assert.equal(s.coins, 13600); assert.deepEqual(s.parts, ['wing:gt']); assert.deepEqual(s.owned.car1.tune.t, { wing: 'gt' }); assert.equal(parse(JSON.stringify(s)).coins, 13600);
+});
