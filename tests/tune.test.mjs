@@ -17,3 +17,7 @@ test('тюнинг: названия и цены заданы, полное со
   const s = parse(JSON.stringify({ ...fresh(), parts, owned: Object.fromEntries([1, 2, 3, 4, 5].map((n) => ['car' + n, car])) })); assert.equal(s.parts.length, parts.length); assert.ok(Buffer.byteLength(JSON.stringify(s)) < 10000, String(Buffer.byteLength(JSON.stringify(s))));
   assert.equal(cleanPlate(null), '');
 });
+test('тюнинг: «Автобан» только для Барона, сохраняется вместе с отделкой', () => {
+  const k = CATS.find((c) => c.id === 'kit'), a = k.items.find((i) => i.id === 'auto'); assert.deepEqual(a.not, ['car1', 'car2', 'car3', 'car5']); assert.deepEqual([...a.skins].sort(), k.colors.map((_, i) => i));
+  const s = parse(JSON.stringify({ ...fresh(), parts: ['kit:auto'], owned: { car4: { up: {}, color: 14, tune: { t: { kit: 'auto' }, c: { kit: 2 }, plate: '' } } } })); assert.equal(s.owned.car4.tune.t.kit, 'auto'); assert.equal(s.owned.car4.tune.c.kit, 2); assert.equal(s.owned.car4.color, 14);
+});

@@ -1,8 +1,8 @@
 // Накладные детали: спойлеры, капоты, обвес, выхлоп. Каждая строится по замерам самого кузова, поэтому прилегает к нему.
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-type V = [number, number, number];
-export type Skin = 'skin' | 'dark' | 'chrome' | 'steel' | 'titan' | 'belt' | 'carbon' | 'mesh';
+export type V = [number, number, number];
+export type Skin = 'skin' | 'dark' | 'chrome' | 'steel' | 'titan' | 'belt' | 'carbon' | 'mesh' | 'satin';
 export interface Piece { part: string; geo: THREE.BufferGeometry; mat: Skin }
 
 /** Замеры кузова: лучи вдоль осей по треугольникам выбранных деталей, в осях машины */
@@ -37,7 +37,7 @@ export class Field {
   }
 }
 /** Заполняет промахи соседними значениями и сглаживает */
-function mend(a: (number | null)[], smooth = 1): number[] {
+export function mend(a: (number | null)[], smooth = 1): number[] {
   const r = a.map((v, i) => { if (v !== null) return v; for (let k = 1; k < a.length; k++) { const l = a[i - k], h = a[i + k]; if (l != null && h != null) return (l + h) / 2; if (l != null) return l; if (h != null) return h; } return 0; });
   for (let k = 0; k < smooth; k++) { const q = r.slice(); for (let i = 1; i < r.length - 1; i++) r[i] = (q[i - 1] + q[i] * 2 + q[i + 1]) / 4; }
   return r;
@@ -49,11 +49,11 @@ function fit(rows: number[][], v: number[]): (r: number[]) => number {
   const c = A.map((r, i) => r[n] / r[i]); return (r) => r.reduce((q, x, i) => q + x * c[i], 0);
 }
 /** Ровная симметричная линия поперёк машины */
-function even(xs: number[], a: (number | null)[]) { const k = xs.map((x, i) => [x, a[i]] as const).filter((p): p is readonly [number, number] => p[1] !== null), B = (x: number) => [1, x * x, x ** 4], q = fit(k.map((p) => B(p[0])), k.map((p) => p[1])); return (x: number) => q(B(x)); }
-const ease = (q: number) => { const e = Math.min(1, Math.max(0, q)); return e * e * (3 - 2 * e); };
-const span = (a: number, b: number, n: number) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+export function even(xs: number[], a: (number | null)[]) { const k = xs.map((x, i) => [x, a[i]] as const).filter((p): p is readonly [number, number] => p[1] !== null), B = (x: number) => [1, x * x, x ** 4], q = fit(k.map((p) => B(p[0])), k.map((p) => p[1])); return (x: number) => q(B(x)); }
+export const ease = (q: number) => { const e = Math.min(1, Math.max(0, q)); return e * e * (3 - 2 * e); };
+export const span = (a: number, b: number, n: number) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 /** Поверхность по рядам точек; ring — ряды замкнуты, caps — закрыть торцы */
-function loft(rows: V[][], ring = false, caps = false, out: V = [0, 1, 0]) {
+export function loft(rows: V[][], ring = false, caps = false, out: V = [0, 1, 0]) {
   const m = rows[0].length, pos: number[] = [], ix: number[] = []; rows.forEach((r) => r.forEach((p) => pos.push(...p)));
   for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < (ring ? m : m - 1); j++) { const a = i * m + j, b = i * m + ((j + 1) % m); ix.push(a, a + m, b, b, a + m, b + m); }
   if (caps) for (const i of [0, rows.length - 1]) for (let j = 1; j < m - 1; j++) ix.push(i * m, i * m + (i ? j + 1 : j), i * m + (i ? j : j + 1));
@@ -67,7 +67,7 @@ const box = (a: V, b: V) => new THREE.BoxGeometry(Math.abs(b[0] - a[0]), Math.ab
 /** Пластина: контур в плоскости (z, y), толщина по x */
 const slab = (x: number, th: number, pts: [number, number][]) => { const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y))); return new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false }).rotateY(Math.PI / 2).translate(x - th / 2, 0, 0); };
 /** Пластина со скруглёнными углами, фаской и вырезами */
-function panel(x: number, th: number, pts: [number, number][], r = 0.012, holes: [number, number][][] = []) {
+export function panel(x: number, th: number, pts: [number, number][], r = 0.012, holes: [number, number][][] = []) {
   const draw = <T extends THREE.Path>(p: T, l: [number, number][], rad: number) => { const q = l.map(([z, y]) => new THREE.Vector2(-z, y)), n = q.length; q.forEach((c, i) => { const a = q[(i + n - 1) % n], b = q[(i + 1) % n], k = (v: THREE.Vector2) => c.clone().lerp(v, Math.min(0.5, rad / Math.max(1e-6, c.distanceTo(v)))), A = k(a), B = k(b); if (i) p.lineTo(A.x, A.y); else p.moveTo(A.x, A.y); p.quadraticCurveTo(c.x, c.y, B.x, B.y); }); p.closePath(); return p; };
   const s = draw(new THREE.Shape(), pts, r), e = 0.0018; s.holes.push(...holes.map((h) => draw(new THREE.Path(), h, 0.006)));
   return new THREE.ExtrudeGeometry(s, { depth: th - 2 * e, bevelEnabled: true, bevelSize: e, bevelThickness: e, bevelOffset: -e, bevelSegments: 1, curveSegments: 5 }).rotateY(Math.PI / 2).translate(x - th / 2 + e, 0, 0);
@@ -77,7 +77,7 @@ function bolt(p: V, n: V, r = 0.007) {
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...n).normalize());
   return [new THREE.CylinderGeometry(r * 1.5, r * 1.5, r * 0.5, 14), new THREE.CylinderGeometry(r * 0.9, r, r * 1.1, 6).translate(0, r * 0.6, 0)].map((g) => g.applyQuaternion(q).translate(...p));
 }
-function done(list: THREE.BufferGeometry[], crease = 0.6) {
+export function done(list: THREE.BufferGeometry[], crease = 0.6) {
   const g = mergeGeometries(list.map((q) => { const c = q.index ? q.toNonIndexed() : q; for (const k of Object.keys(c.attributes)) if (k !== 'position') c.deleteAttribute(k); return c; })), r = toCreasedNormals(g, crease);
   r.setAttribute('cp', r.attributes.position.clone()); r.setAttribute('cn', r.attributes.normal.clone()); return r;
 }
@@ -85,7 +85,7 @@ function done(list: THREE.BufferGeometry[], crease = 0.6) {
 /* ---------- замеры по машинам ---------- */
 type Edge = { y: number; top: number; at: [number, number]; from?: number };
 interface Dim { /** кромка багажника: откуда и докуда искать, полуширина */ deck: [number, number, number]; /** губа и задняя юбка: низ, верх, на каких высотах снимать контур бампера; from — юбка только по углам, начиная с этой ширины */ front: Edge; rear: Edge; /** низ порога */ sill: number; /** трубы: x, y, z конца */ pipe: V; hood: [number, number, number] /* полуширина, перед, зад */ }
-const DIM: Record<string, Dim> = {
+export const DIM: Record<string, Dim> = {
   car1: { deck: [-2.2, -2.64, 0.66], front: { y: 0.3, top: 0.41, at: [0.385, 0.415] }, rear: { y: 0.375, top: 0.455, at: [0.435, 0.465] }, sill: 0.24, pipe: [0.5, 0.35, -2.56], hood: [0.56, 2.45, 1.2] },
   car2: { deck: [-1.75, -2.14, 0.64], front: { y: 0.2, top: 0.29, at: [0.27, 0.35] }, rear: { y: 0.31, top: 0.385, at: [0.37, 0.4] }, sill: 0.24, pipe: [0.32, 0.25, -2.16], hood: [0.56, 1.98, 0.9] },
   car3: { deck: [-1.15, -1.75, 0.54], front: { y: 0.066, top: 0.1, at: [0.07, 0.1] }, rear: { y: 0.055, top: 0.12, at: [0.09, 0.14], from: 0.6 }, sill: 0.075, pipe: [0.27, 0.19, -2.2], hood: [0.6, 1.8, 0.95] },
@@ -112,6 +112,13 @@ export function wing(b: Body, kind: string): Piece[] {
   }
   /** Профиль крыла: сначала верх от носка к хвосту, потом низ; выгнут вниз, как у гоночных */
   const foil = (c: number, th: number, a: number): [number, number][] => { const p: [number, number][] = [], M = 14; for (const s of [1, -1]) for (let i = 0; i <= M; i++) { if (s < 0 && (i === 0 || i === M)) continue; const j = s > 0 ? i / M : 1 - i / M, q = (1 - Math.cos(j * Math.PI)) / 2, t = (th / c) * 5 * (0.2969 * Math.sqrt(q) - 0.126 * q - 0.3516 * q * q + 0.2843 * q ** 3 - 0.1 * q ** 4) + 0.004, y = c * (t * s - 0.07 * Math.sin(q * Math.PI)), z = -(q - 0.35) * c; p.push([z * Math.cos(a) + y * Math.sin(a), y * Math.cos(a) - z * Math.sin(a)]); } return p; };
+  if (kind === 'float') { // тонкое крыло над кромкой багажника: концы опущены, середина на двух ножках
+    const W = w * 1.02, X = span(-W, W, 45), f = foil(0.165, 0.017, 0.1), h = (x: number) => 0.024 + 0.042 * ease((1 - Math.abs(x) / W) / 0.3), z = (x: number) => eZ(x) + 0.028;
+    g.push(loft(X.map((x): V[] => f.map(([q, v]) => [x, eY(x) + h(x) + v, z(x) + q])), true, true));
+    g.push(loft(span(-w * 0.97, w * 0.97, 41).map((x): V[] => { const y = eY(x), e = eZ(x), at = (o: number) => yAt(x, e + o) ?? y; return [[x, at(0.11) - 0.01, e + 0.11], [x, at(0.1) + 0.005, e + 0.1], [x, at(0.05) + 0.007, e + 0.05], [x, y + 0.012, e - 0.004], [x, y + 0.002, e - 0.008], [x, y - 0.015, e + 0.01]]; }), true, true));
+    for (const x of [-0.46, 0.46].map((k) => k * w)) { const y = eY(x), q = z(x); g.push(panel(x, 0.014, [[q + 0.045, y - 0.004], [q + 0.03, y + h(x) + 0.001], [q - 0.03, y + h(x) - 0.006], [q - 0.02, y - 0.004]], 0.004)); }
+    return [{ part: 'trunk', geo: done(g, 0.6), mat: 'skin' }];
+  }
   const cz = ez[(n - 1) / 2], cy = ey[(n - 1) / 2], deck = (x: number) => { const i = Math.min(n - 1, Math.max(0, Math.round(((x + w) / (2 * w)) * (n - 1)))); return { y: ey[i], z: ez[i] }; };
   if (kind === 'arch') { // крыло одной дугой, концы стоят на крышке
     const W = w * 0.93, top = cy + 0.13, R = 0.06, end = deck(W), ze = end.z + 0.135, zm = cz + 0.1, path: { x: number; y: number; n: [number, number] }[] = [];
@@ -204,7 +211,7 @@ export function hood(b: Body, kind: string): Piece[] {
 }
 
 /** Контур бампера сверху: от середины до арки колеса, ровными шагами; вторая сторона — точное зеркало */
-function outline(F: Field, s: 1 | -1, at: [number, number], end: number): [number, number][] {
+export function outline(F: Field, s: 1 | -1, at: [number, number], end: number): [number, number][] {
   const ys = span(at[0], at[1], 4), top = (ax: 0 | 1 | 2, dir: 1 | -1, a: (y: number) => [number, number]) => { let v: number | null = null; for (const y of ys) { const h = F.hit(ax, dir, ...a(y)); if (h !== null && (v === null || h * dir > v * dir)) v = h; } return v; };
   const p: [number, number][] = []; let miss = 0;
   for (let x = 0; x < 1.02; x += 0.02) { const z = top(2, s, (y) => [x, y]); if (z === null || z * s < end * s) { if (++miss > 2 && x > 0.68) break; continue; } miss = 0; const l = p[p.length - 1]; if (l && l[1] - Math.abs(z) > (x - l[0]) * 1.5) break; p.push([x, Math.abs(z)]); }
@@ -286,6 +293,8 @@ export function kit(b: Body, kind: string): Piece[] {
   }
   return out;
 }
+
+export const floatWing = (b: Body) => wing(b, 'float');
 
 /** Где стоят трубы: для пламени и для выхлопа */
 export const tipsOf = (id: string, kind: string): V[] => { const [x, y, z] = DIM[id].pipe; return kind === 'side' ? [[0.95, 0.2, -0.78], [-0.95, 0.2, -0.78]] : kind === 'center' ? [[0.075, y, z - 0.05], [-0.075, y, z - 0.05]] : id === 'car2' && !kind ? [[x, y, z]] : [[x, y, z - (kind ? 0.04 : 0)], [-x, y, z - (kind ? 0.04 : 0)]]; };

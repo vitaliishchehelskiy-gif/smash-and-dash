@@ -6,6 +6,7 @@ import { Cabin4 } from './interior4.ts';
 import { Cabin5 } from './interior5.ts';
 import { Cabin30 } from './interior30.ts';
 import { bodyColor, cat, hexOf, PLATES, type Cat, type Setup, type Item } from './parts.ts';
+import { kit4 } from './kit4.ts';
 import { hood, kit, pipe, tipsOf, wing, type Body, type Piece, type Skin } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
@@ -25,7 +26,7 @@ const RGB = (hex: string): [number, number, number] => { const c = new THREE.Col
 export const glowColor = (hex: string, t = performance.now()): [number, number, number] => { if (hex !== 'x') return RGB(hex); const c = new THREE.Color().setHSL((t / 4000) % 1, 1, 0.55); return [c.r, c.g, c.b]; };
 const SKINS: Partial<Record<Skin, THREE.Material>> = {}, pieces = new Map<string, Piece[]>();
 /** Материалы накладных деталей, общие для всех машин */
-const skinMat = (k: Skin): THREE.Material => (SKINS[k] ??= k === 'carbon' ? carbonMat(true) : k === 'mesh' ? netMat() : k === 'chrome' ? new THREE.MeshStandardMaterial({ color: 0xb8babd, metalness: 1, roughness: 0.14, side: THREE.DoubleSide }) : k === 'steel' ? new THREE.MeshStandardMaterial({ color: 0x8a8d92, metalness: 1, roughness: 0.3 }) : k === 'titan' ? new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.2, side: THREE.DoubleSide }) : k === 'belt' ? new THREE.MeshStandardMaterial({ color: 0xa01414, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }) : k === 'skin' ? new THREE.MeshPhysicalMaterial({ color: 0x060607, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.55, metalness: 0.2, side: THREE.DoubleSide }));
+const skinMat = (k: Skin): THREE.Material => (SKINS[k] ??= k === 'carbon' ? carbonMat(true) : k === 'mesh' ? netMat() : k === 'chrome' ? new THREE.MeshStandardMaterial({ color: 0xb8babd, metalness: 1, roughness: 0.14, side: THREE.DoubleSide }) : k === 'steel' ? new THREE.MeshStandardMaterial({ color: 0x8a8d92, metalness: 1, roughness: 0.3 }) : k === 'titan' ? new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.2, side: THREE.DoubleSide }) : k === 'belt' ? new THREE.MeshStandardMaterial({ color: 0xa01414, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }) : k === 'satin' ? new THREE.MeshPhysicalMaterial({ color: 0x050506, roughness: 0.55, clearcoat: 0.5, clearcoatRoughness: 0.28, specularIntensity: 0.4, envMapIntensity: 0.55, side: THREE.DoubleSide }) : k === 'skin' ? new THREE.MeshPhysicalMaterial({ color: 0x060607, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.55, metalness: 0.2, side: THREE.DoubleSide }));
 /** Посадка: насколько опустить кузов, вынос колёс, развал */
 const STANCE: Record<string, [number, number, number]> = { '': [0, 0, 0], sport: [-0.03, 0.01, 0.02], low: [-0.055, 0.02, 0.05], stance: [-0.07, 0.035, 0.13], lift: [0.09, 0.02, 0] };
 /** Тонировка: прозрачность, цвет */
@@ -97,7 +98,7 @@ export class CarView {
   setRims(src: THREE.Object3D | null, finish = 0) { fitRims(this.def.id, this.hubs, src, finish); }
   /** Насколько опущен кузов, цвета огня, дыма и фар, концы труб */
   drop = 0; flame = '#5aa6ff'; smoke = ''; lamp2 = ''; tips: [number, number, number][] = []; front: THREE.Vector3 | null; custom = false;
-  private fin = PAINTS['']; private lights: THREE.MeshStandardMaterial[] = []; private keys: Partial<Record<Cat | 'body', string>> = {}; private added = new Map<Cat, THREE.Mesh[]>(); private neon: THREE.Group | null = null; private neonHex = ''; /** модель поставленных дисков */ rim: THREE.Object3D | null = null; private swapped: [THREE.Mesh, THREE.Material][] = []; private gone: Record<string, THREE.Mesh[]> = {};
+  private fin = PAINTS['']; private lights: THREE.MeshStandardMaterial[] = []; private keys: Partial<Record<Cat | 'body', string>> = {}; private added = new Map<Cat, THREE.Mesh[]>(); private neon: THREE.Group | null = null; private neonHex = ''; /** модель поставленных дисков */ rim: THREE.Object3D | null = null; private swapped: [THREE.Mesh, THREE.Material][] = []; private trims: [THREE.Mesh, THREE.Material][] = []; private gone: Record<string, THREE.Mesh[]> = {};
   /** Применяет весь тюнинг; перестраивает только то, что изменилось. Кузов должен быть целым */
   tune(s: Setup, color: number, rim: THREE.Object3D | null) {
     const id = this.def.id, v = (c: Cat) => (cat(c).items.some((i: Item) => i.id === s.t[c] && !i.not?.includes(id)) ? s.t[c]! : ''), n = (c: Cat) => s.c[c] ?? 0, fresh = (c: Cat | 'body', key: string) => (this.keys[c] === key ? false : ((this.keys[c] = key), true));
@@ -116,9 +117,10 @@ export class CarView {
     this.stockParts(!!v('wing'), !!v('pipe')); this.custom = !!v('pipe'); this.tips = tipsOf(id, v('pipe'));
     const body: Body = { id, parts: this.parts, hubs: ['fr', 'rr'].map((w) => { const h = this.hubs.find((q) => q.pivot.name === 'wheel_' + w)!; return { x: h.at.x, y: h.at.y, z: h.at.z, R: h.R }; }) };
     for (const [c, make] of [['wing', wing], ['hood', hood], ['kit', kit], ['pipe', pipe]] as const) {
-      const k = v(c), colored = c === 'pipe' ? 0 : n(c); if (!fresh(c, k + colored)) continue;
-      for (const m of this.added.get(c) ?? []) m.removeFromParent(); this.added.delete(c); if (c === 'hood') { for (const [m, a] of this.swapped) m.material = a; this.swapped = []; } if (!k) continue;
-      const skin = colored === 0 && c !== 'pipe' ? this.paint[0] : colored === 2 ? carbonMat() : skinMat('skin'), key = [id, c, k].join(); let list = pieces.get(key); if (!list) pieces.set(key, (list = make(body, k)));
+      const k = v(c), item = cat(c).items.find((i) => i.id === k), colored = c === 'pipe' ? 0 : item?.skins?.[n(c)] ?? n(c), full = k === 'auto', float = full && !v('wing'); if (!fresh(c, k + colored + float)) continue; // со своим спойлером из раздела «Спойлер» крыло обвеса не ставится
+      for (const m of this.added.get(c) ?? []) m.removeFromParent(); this.added.delete(c); if (c === 'hood') { for (const [m, a] of this.swapped) m.material = a; this.swapped = []; } if (c === 'kit') { for (const [m, a] of this.trims) m.material = a; this.trims = []; } if (!k) continue;
+      const skin = colored === 0 && c !== 'pipe' ? this.paint[0] : colored === 2 ? carbonMat(full) : skinMat(full ? 'satin' : 'skin'), key = [id, c, k, float].join(); let list = pieces.get(key); if (!list) pieces.set(key, (list = full ? kit4(body, float) : make(body, k)));
+      if (full) for (const [part, re] of [['bumper_rear', /^m[45]$/], ['bumper_front', /^m[368]$/], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] as const) this.parts.get(part)?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.tuned && re.test((m.material as THREE.Material).name)) { this.trims.push([m, m.material as THREE.Material]); m.material = colored ? skin : skinMat('satin'); } }); // хром и зеркала под обвес
       if (c === 'hood' && (k === 'carbon' || colored)) this.parts.get('hood')?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'paint') { this.swapped.push([m, m.material as THREE.Material]); m.material = k === 'carbon' && !colored ? carbonMat() : skin; } });
       const inv = new THREE.Matrix4(); this.added.set(c, list.map((p) => { const m = new THREE.Mesh(p.geo, p.mat === 'skin' ? skin : skinMat(p.mat)), o = this.parts.get(p.part) ?? this.parts.get('body')!; inv.copy(this.home.get(o.name)!).invert(); m.applyMatrix4(inv); m.castShadow = m.receiveShadow = true; m.userData.tuned = true; o.add(m); return m; }));
     }
