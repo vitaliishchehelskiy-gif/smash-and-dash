@@ -19,6 +19,7 @@ export const T = {
   nitroTime: 3, nitroBoost: 1.4,
   driftMaxAngle: (35 * Math.PI) / 180, driftNitro: 0.1, driftPoints: 60,
   hit: 25, hitHeavy: 50, invuln: 1,
+  copScore: 6000, copEvery: 5000, copTime: 45, // счёт первой погони, пауза до следующей, сколько секунд она длится
   coinPer: 100, reviveDurability: 50,
   trafficSpeed: [23, 21.5, 20.5, 19.5],
 };
@@ -75,6 +76,21 @@ export const TRAFFIC: TrafficDef[] = [
   { id: 'pickup', heavy: true, half: [0.98, 2.59], h: 1.7, weight: 1.5 },
   { id: 'suv', heavy: true, half: [0.98, 2.31], h: 1.73, weight: 1 },
 ];
+
+/** Полиция: кузов обычного седана */
+export const POLICE: TrafficDef = { id: 'police', heavy: false, half: [0.9, 2.18], h: 1.34, weight: 0 };
+
+/** Настройка под стиль езды: угол заноса 0..4, жёсткость подвески 0..4, шины 0 скользкие, 1 обычные, 2 цепкие. Середина — заводская */
+export interface Drive { lock: number; susp: number; tyre: number }
+export const DRIVE: Drive = { lock: 2, susp: 2, tyre: 1 };
+export const PRESETS: Record<'race' | 'norm' | 'drift', Drive> = { race: { lock: 1, susp: 4, tyre: 2 }, norm: DRIVE, drift: { lock: 4, susp: 1, tyre: 0 } };
+export const DRIVE_MAX: Drive = { lock: 4, susp: 4, tyre: 2 };
+/** Во что превращается настройка: размах заноса, запас угла руля; отклик, запаздывание веса, сколько держится эффект тормоза; хват вбок и вдоль, терпение шин */
+export const TUNE = {
+  angle: [0.74, 0.87, 1, 1.13, 1.26], wheel: [0.85, 0.93, 1, 1.08, 1.16],
+  react: [0.88, 0.94, 1, 1.06, 1.12], load: [6.5, 8.5, 11, 14.5, 19], dab: [1.6, 1.3, 1, 0.8, 0.62],
+  side: [0.84, 1, 1.13], mu: [0.93, 1, 1.05], patience: [0.6, 1, 1.7],
+};
 
 export const CREDITS = [
   { title: "Duke '69 - Low Poly Model", author: 'Daniel Zhabotinsky', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/duke-69-low-poly-model-46fed79f600c4fc69e060991f9e3e4f9' },

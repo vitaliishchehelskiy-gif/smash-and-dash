@@ -1,4 +1,4 @@
-import { T, type CarDef } from './config.ts';
+import { DRIVE, T, TUNE, type CarDef, type Drive } from './config.ts';
 import { approach, clamp, lerp } from './rng.ts';
 
 const G = 9.81, SUB = 8, GRIP = 1.4; // GRIP — запас тяги ведущих колёс при разгоне
@@ -32,9 +32,10 @@ export class Vehicle {
   ax = 0; ay = 0; private load = 0;
   /** во сколько раз превышен пик сцепления: >1 — ось скользит */
   rearQ = 0; frontQ = 0;
-  private nitro = false; private strain = 0; private light = 0; private kick = 0; private braked = 0; private onGas = 0; private shiftT = 0; private stopT = 0; private drag: number;
-  constructor(car: CarDef, handling: number) {
-    this.car = car; this.side = car.side * (1 + 0.03 * handling); this.lat = car.lat * (1 + 0.05 * handling); this.mu = car.mu * (1 + 0.02 * handling);
+  private nitro = false; private strain = 0; private light = 0; private kick = 0; private braked = 0; private onGas = 0; private shiftT = 0; private stopT = 0; private drag: number; private set: Drive;
+  constructor(car: CarDef, handling: number, set: Drive = DRIVE) {
+    this.set = set;
+    this.car = car; this.side = car.side * (1 + 0.03 * handling) * TUNE.side[set.tyre]; this.lat = car.lat * (1 + 0.05 * handling) * TUNE.react[set.susp]; this.mu = car.mu * (1 + 0.02 * handling) * TUNE.mu[set.tyre];
     const top = T.topSpeed * car.speed; this.drag = (car.power - T.roll * car.kg * top) / top ** 3; // на максимальной скорости вся мощность уходит на воздух
   }
   get top() { return T.topSpeed * this.car.speed; }
@@ -66,10 +67,10 @@ export class Vehicle {
     // light — насколько разгружен зад после тормоза: вес возвращается не сразу. Считается только короткий тычок с газа:
     // долгое торможение перед чужой машиной и объезд зад не срывают
     this.onGas = floor ? 0.3 : this.onGas - dt; const pedal = inp.brake > 0.3; if (!pedal) this.braked = 0; else if (this.braked > 0 || this.onGas > 0) this.braked += dt; else this.braked = 9;
-    this.light = pedal && this.braked < T.dabMax && V > 8 && !this.reverse ? Math.min(1, this.light + dt / 0.07) : Math.max(0, this.light - dt / T.dabTime);
+    this.light = pedal && this.braked < T.dabMax && V > 8 && !this.reverse ? Math.min(1, this.light + dt / 0.07) : Math.max(0, this.light - dt / (T.dabTime * TUNE.dab[this.set.susp]));
     if (pedal && this.braked >= T.dabMax) this.light = 0;
     if (!hard || !floor) this.strain = Math.max(0, this.strain - dt * 4);
-    else this.strain += dt / (this.light > 0.05 ? 0.13 : lerp(T.breakTime[0], T.breakTime[1], clamp((V - 12) / 45, 0, 1)));
+    else this.strain += dt / (this.light > 0.05 ? 0.13 : lerp(T.breakTime[0], T.breakTime[1], clamp((V - 12) / 45, 0, 1)) * TUNE.patience[this.set.tyre]);
     if (inp.dead || V < 4 || o.v < 3) { this.loose = this.drifting = false; this.strain = 0; return; }
     if (!this.loose) {
       const pull = hard && floor && this.strain >= 1 && V > T.driftMinSpeed && room > 2, hand = inp.drift && inp.steer !== 0 && V > T.driftMinSpeed;
@@ -97,7 +98,7 @@ export class Vehicle {
     for (let i = 0; i < SUB; i++) {
       const V = Math.hypot(u, w), slip = V > 1.5 ? Math.atan2(-w, Math.abs(u)) : 0;
       // Вес уходит назад при разгоне и вперёд при торможении, с запаздыванием подвески
-      this.load += (this.ax - this.load) * Math.min(1, h * 11);
+      this.load += (this.ax - this.load) * Math.min(1, h * TUNE.load[this.set.susp]);
       const shift = clamp((m * this.load * car.cg) / L, -0.35 * m * G, 0.35 * m * G), Nf = (m * G * b) / L - shift, Nr = (m * G * a) / L + shift;
       const vf = w + a * r, vr = w - b * r;
 
@@ -114,7 +115,7 @@ export class Vehicle {
       if (this.loose) {
         // Угол держит газ: руль задаёт сторону и размах. Сбросил газ — зад цепляется и машина выпрямляется
         const power = clamp(Math.max(this.gas, inp.drift ? 1 : 0, this.brake * 0.45), 0, 1), into = this.steer * d > 0 ? clamp(0.55 + room * 0.3, 0.55, 1) : 1;
-        const want = this.drifting ? this.steer * T.driftMaxAngle * car.slide * into * (inp.drift ? 1.08 : 1) * lerp(1, 0.8, clamp((V - 25) / 40, 0, 1)) * power : 0;
+        const want = this.drifting ? this.steer * T.driftMaxAngle * car.slide * TUNE.angle[this.set.lock] * into * (inp.drift ? 1.08 : 1) * lerp(1, 0.8, clamp((V - 25) / 40, 0, 1)) * power : 0;
         // Задняя шина скользит: трение направлено против скольжения пятна, поэтому буксование отнимает боковую силу
         const sx = this.wheelV - u, sy = -vr, sq = Math.hypot(sx, sy), full = Nr * mu * T.slideGrip, grab = full / (sq + 0.8);
         const locked = inp.drift && this.gas < 0.3, FxR = grab * sx, FyS = grab * sy * (this.drifting && power > 0.5 ? 1 : 1.35);
@@ -125,12 +126,14 @@ export class Vehicle {
         const rel = r - k * vs, stiff = this.drifting && want * slip > 0 && Math.abs(want) > Math.abs(slip) ? 26 : this.drifting && this.steer === 0 && this.gas > 0.5 ? 33 : 44, top = my * Nf * 0.95;
         const Ff = clamp((I * ((want - slip) * stiff - rel * 10) + b * FyS) / a, -top, top), M = a * Ff - b * FyS; r += (M / I) * h;
         const al = Math.atan(inverse(Math.abs(Ff) / (my * Nf)) * PY) * Math.sign(Ff);
-        this.delta = approach(this.delta, clamp(Math.atan2(vf, Math.max(u, 1)) + al, -T.lock, T.lock), h * 9);
+        this.delta = approach(this.delta, clamp(Math.atan2(vf, Math.max(u, 1)) + al, -T.lock * TUNE.wheel[this.set.lock], T.lock * TUNE.wheel[this.set.lock]), h * 9);
         // Вдоль дороги: тяга буксующих колёс минус всё, что съедает боковое скольжение
         const sn = Math.sin(slip), cn = Math.cos(slip), scrub = (Math.abs(FyS) + Math.abs(Ff) * 0.6) * Math.abs(sn);
         const as = (FxR * cn - scrub - this.brake * mu * Nf * 0.75) / m - (this.drag * V * V) / m - T.roll + (inp.nitro && V < this.top * T.nitroBoost ? T.nitroAccel : 0);
+        // В крутой дуге сцепление уходит на сам поворот: занос внутрь ведёт машину вдоль дуги, а не срезает её
+        const along = k * this.steer > 0 ? 1 - 0.72 * clamp((Math.abs(k) - 0.004) * 170, 0, 1) : 1;
         // Поперёк: машину тянет туда, куда смотрит нос, рулём её можно подвинуть; сильнее предела шин не выйдет
-        const vt = edge(this.drifting ? V * sn * 0.13 + this.steer * this.lat * 0.3 : vdTo), hold = grip * 0.62, ac = clamp(need + (vt - vd) * 3.2, -hold, hold);
+        const vt = edge(this.drifting ? (V * sn * 0.13 + this.steer * this.lat * 0.3) * along : vdTo), hold = grip * 0.62, ac = clamp(need + (vt - vd) * 3.2, -hold, hold);
         vs += as * h; vd += (ac - need) * h; yaw += rel * h;
         const c = Math.cos(yaw), n = Math.sin(yaw); u = vs * c + vd * n; w = -vs * n + vd * c;
         // Страховка: поперёк дороги машина не остаётся

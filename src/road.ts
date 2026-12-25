@@ -8,16 +8,17 @@ export interface Frame { x: number; z: number; h: number; k: number }
 export class Road {
   private xs: number[] = []; private zs: number[] = []; private hs: number[] = []; private ks: number[] = [];
   private curves: { a: number; b: number; k: number }[] = [];
-  private planned = 0; private lastSign = 0; private rng: Rng;
-  constructor(rng: Rng) {
-    this.rng = rng;
+  private planned = 0; private lastSign = 0; private rng: Rng; /** горный серпантин: длинные крутые дуги почти без прямых */ readonly mountain: boolean;
+  constructor(rng: Rng, mountain = false) {
+    this.rng = rng; this.mountain = mountain;
     this.xs.push(0); this.zs.push(0); this.hs.push(0); this.ks.push(0);
-    this.planned = 300; // первый поворот приходится на 8–12-ю секунду
+    this.planned = mountain ? 160 : 300; // первый поворот приходится на 8–12-ю секунду, в горах раньше
   }
   private speedAt(s: number) { return lerp(T.speedStart, T.speedEnd, clamp(s / 4000, 0, 1)); }
   private planTo(s: number) {
     while (this.planned < s) {
       const a = this.planned, h = this.headingAfterPlan();
+      if (this.mountain) { this.bend(a, h); continue; }
       let sign = this.lastSign ? -this.lastSign : this.rng() < 0.5 ? 1 : -1;
       if (Math.abs(h) > 0.35) sign = -Math.sign(h); // дорога не замыкается в кольцо
       const len = 170 + this.rng() * 150, k = 1 / (300 + this.rng() * 170);
@@ -25,6 +26,11 @@ export class Road {
       this.lastSign = sign;
       this.planned = a + len + this.speedAt(a) * (6 + this.rng() * 9);
     }
+  }
+  /** Дуга серпантина: дорога уходит то влево, то вправо, но всегда вперёд, поэтому сама с собой не пересекается */
+  private bend(a: number, h: number) {
+    const sign = this.lastSign ? -this.lastSign : this.rng() < 0.5 ? 1 : -1, wide = this.rng() < 0.3, R = wide ? 150 + this.rng() * 50 : 88 + this.rng() * 52, to = sign * (0.55 + this.rng() * 0.45), len = (Math.abs(to - h) * R) / 0.75;
+    this.curves.push({ a, b: a + len, k: sign / R }); this.lastSign = sign; this.planned = a + len + 25 + this.rng() * (this.rng() < 0.25 ? 150 : 50);
   }
   private headingAfterPlan() { return this.curves.reduce((h, c) => h + c.k * (c.b - c.a) * 0.75, 0); }
   curvature(s: number) {
@@ -51,5 +57,7 @@ export class Road {
     out.h = lerp(this.hs[i], this.hs[i + 1], t); out.k = lerp(this.ks[i], this.ks[i + 1], t);
     return out;
   }
+  /** Ближайшее расстояние от точки до оси дороги рядом с участком s */
+  near(x: number, z: number, s: number, span: number) { let m = 1e9; this.extend(Math.ceil((s + span) / STEP) + 1); for (let i = Math.max(0, Math.floor((s - span) / STEP)), n = Math.ceil(Math.max(0, s + span) / STEP); i <= n; i += 3) m = Math.min(m, (this.xs[i] - x) ** 2 + (this.zs[i] - z) ** 2); return Math.sqrt(m); }
   nextCurve(s: number) { this.planTo(s + 600); return this.curves.find((c) => c.b > s); }
 }

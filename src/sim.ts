@@ -1,7 +1,8 @@
-import { DAMAGE_MULT, LANES, T, TRAFFIC, stageOf, type CarDef, type TrafficDef } from './config.ts';
+import { DAMAGE_MULT, LANES, T, TRAFFIC, stageOf, type CarDef, type Drive, type TrafficDef } from './config.ts';
 import { approach, clamp, lerp, type Rng } from './rng.ts';
 import { Road } from './road.ts';
 import { Vehicle } from './vehicle.ts';
+import { Police } from './police.ts';
 
 export interface Input { steer: number; /** педали 0..1 */ gas: number; brake: number; drift: boolean; nitro: boolean }
 export interface Levels { handling: number; nitro: number; armor: number }
@@ -13,7 +14,8 @@ export type Ev =
   | { t: 'near'; points: number; chain: number; side: number }
   | { t: 'hit'; dmg: number; front: boolean; side: number; from: number; to: number }
   | { t: 'shift' } | { t: 'nitro' } | { t: 'nitroEnd' } | { t: 'nitroFull' } | { t: 'driftStart' } | { t: 'driftEnd'; points: number }
-  | { t: 'scrape'; side: number } | { t: 'chainLost' } | { t: 'dead' } | { t: 'over' };
+  | { t: 'scrape'; side: number } | { t: 'chainLost' } | { t: 'dead' } | { t: 'over' }
+  | { t: 'police'; n: number } | { t: 'escaped'; points: number } | { t: 'copDown'; points: number; id: number } | { t: 'press'; side: number } | { t: 'busted' };
 
 /** Логика заезда без графики: физика игрока, трафик, очки. Шаг фиксированный. */
 export class Sim {
@@ -26,13 +28,15 @@ export class Sim {
   drifting = false; driftSec = 0; driftPts = 0; private calm = 0;
   score = 0; chain = 0; chainT = 0; nitro = 0; nitroT = 0; durability = 100; invuln = 0;
   dead = false; over = false; deadT = 0; maxSpeed = 0; nearCount = 0;
-  traffic: Traffic[] = []; ev: Ev[] = [];
+  traffic: Traffic[] = []; ev: Ev[] = []; police = new Police(); /** догнала полиция */ busted = false;
+  /** Для заданий: лучший занос в секундах, лучшая серия, очки за заносы, метры без ударов, сколько раз включали нитро */
+  stat = { drift: 0, chain: 0, slide: 0, clean: 0, nitro: 0 }; private cleanFrom = 0;
   private nextRow = 95; private freeLane = 2; private tid = 0; private wallT = 0; private scrapeT = 0; private scripted = 0;
   readonly nitroDur: number; readonly dmgK: number;
 
-  constructor(road: Road, car: CarDef, lv: Levels, rng: Rng, first = false) {
+  constructor(road: Road, car: CarDef, lv: Levels, rng: Rng, first = false, set?: Drive) {
     this.road = road; this.car = car; this.rng = rng; this.first = first;
-    this.veh = new Vehicle(car, lv.handling);
+    this.veh = new Vehicle(car, lv.handling, set);
     this.nitroDur = T.nitroTime * (1 + 0.08 * lv.nitro); this.dmgK = 1 - 0.06 * lv.armor;
     if (first) this.nextRow = 420;
   }
@@ -58,6 +62,7 @@ export class Sim {
     this.spawn(dt);
     this.moveTraffic(dt);
     if (!this.dead) this.contacts();
+    this.police.step(this, dt);
     if (this.chain && (this.chainT -= dt) <= 0) { this.chain = 0; this.ev.push({ t: 'chainLost' }); }
     this.invuln = Math.max(0, this.invuln - dt);
     if (this.dead && (this.deadT += dt) > 1.6) { this.over = true; this.ev.push({ t: 'over' }); }
@@ -90,17 +95,17 @@ export class Sim {
     }
 
     // Нитро
-    if (inp.nitro && this.nitro >= 1 && this.nitroT <= 0 && !this.dead) { this.nitro = 0; this.nitroT = this.nitroDur; this.ev.push({ t: 'nitro' }); }
+    if (inp.nitro && this.nitro >= 1 && this.nitroT <= 0 && !this.dead) { this.nitro = 0; this.nitroT = this.nitroDur; this.stat.nitro++; this.ev.push({ t: 'nitro' }); }
     if (this.nitroT > 0 && (this.nitroT -= dt) <= 0) { this.nitroT = 0; this.ev.push({ t: 'nitroEnd' }); }
 
-    this.maxSpeed = Math.max(this.maxSpeed, this.v);
+    this.maxSpeed = Math.max(this.maxSpeed, this.v); this.stat.clean = Math.max(this.stat.clean, this.s - this.cleanFrom);
 
     if (this.dead) return;
     this.score += Math.max(0, this.v) * dt * this.mult;
     if (this.drifting && Math.abs(this.slip) > 0.17) {
       this.driftSec += dt;
       const edge = 1 + Math.abs(this.d) / T.edge, p = T.driftPoints * dt * edge * Math.min(2, 0.7 + this.driftSec * 0.4) * this.mult;
-      this.score += p; this.driftPts += p;
+      this.score += p; this.driftPts += p; this.stat.slide += p; this.stat.drift = Math.max(this.stat.drift, this.driftSec);
       this.addNitro(T.driftNitro * dt);
     }
   }
@@ -126,10 +131,10 @@ export class Sim {
     if (this.v < 16 && (this.behindT -= dt) <= 0) { this.behindT = 1.8 + this.rng() * 1.6; const l = Math.floor(this.rng() * 4), at = this.s - 80; if (!this.traffic.some((t) => Math.abs(t.d - LANES[l]) < 2 && Math.abs(t.s - at) < 22)) { const t = this.make(l, at); t.done = true; } }
     this.nextRow += T.trafficSpeed[2] * dt;
     while (this.nextRow < this.s + 330) {
-      const heat = clamp(this.time / 80, 0, 1), p = lerp(0.36, 0.62, heat);
+      const heat = clamp(this.time / 80, 0, 1), calm = this.road.mountain, p = lerp(0.36, 0.62, heat) * (calm ? 0.6 : 1); // на серпантине машин меньше, занос просит места
       this.freeLane = clamp(this.freeLane + Math.floor(this.rng() * 3) - 1, 0, 3); // свободная полоса сдвигается не больше чем на одну
       for (let l = 0; l < 4; l++) if (l !== this.freeLane && this.rng() < p) this.make(l, this.nextRow + (this.rng() - 0.5) * 10);
-      this.nextRow += lerp(46, 34, heat) + this.rng() * 14;
+      this.nextRow += (lerp(46, 34, heat) + this.rng() * 14) * (calm ? 1.7 : 1);
     }
   }
   private moveTraffic(dt: number) {
@@ -192,7 +197,7 @@ export class Sim {
     }
   }
   private near(side: number) {
-    this.chain = Math.min(T.chainMax, this.chain + 1); this.chainT = T.chainTime; this.nearCount++;
+    this.chain = Math.min(T.chainMax, this.chain + 1); this.chainT = T.chainTime; this.nearCount++; this.stat.chain = Math.max(this.stat.chain, this.chain);
     const points = Math.round(T.nearPoints * this.chain * this.mult);
     this.score += points; this.addNitro(T.nearNitro);
     this.ev.push({ t: 'near', points, chain: this.chain, side });
@@ -204,13 +209,8 @@ export class Sim {
     // Удар считается по скорости сближения: лёгкий тычок почти безвреден, полный урон — с 30 км/ч
     const rel = along ? (this.v - t.v) * ahead : Math.abs(this.vd - t.vd), power = along ? clamp((rel - 1.5) / 7, 0, 1) : clamp(0.4 + rel / 5, 0.4, 1);
     if (this.invuln <= 0 && power > 0.05) {
-      const from = this.durability, dmg = (front && t.def.heavy ? T.hitHeavy : T.hit) * power * this.dmgK;
-      this.durability = Math.max(0, from - dmg); if (this.durability < 0.5) this.durability = 0;
-      this.invuln = T.invuln;
-      this.chain = 0;
-      this.ev.push({ t: 'hit', dmg, front, side, from: stageOf(from), to: this.stage });
+      this.hurt((front && t.def.heavy ? T.hitHeavy : T.hit) * power, front, side); this.invuln = T.invuln;
       if (!along) this.v *= 0.985;
-      if (this.durability <= 0) { this.dead = true; this.drifting = false; this.nitroT = 0; this.ev.push({ t: 'dead' }); }
     }
     // Продольный удар: обмен импульсом. Сминаемый кузов забирает часть, поэтому игрок теряет меньше, чем в жёстком ударе
     if (along && rel > 0) { this.v -= ahead * rel * (1 - km) * 0.6; t.v = Math.max(0, t.v + ahead * rel * km * 1.15); }
@@ -227,8 +227,18 @@ export class Sim {
     // Удар раскручивает кузов и на мгновение срывает заднюю ось
     this.yawRate += side * (along ? -1.5 * power : ds > 0 ? -1.1 : 1.3) * (1.3 - km) * kick;
   }
+  /** Урон машине игрока; press — долгое трение вместо удара */
+  hurt(power: number, front: boolean, side: number, press = false) {
+    if (this.dead || (!press && this.invuln > 0)) return;
+    const from = this.durability, dmg = power * this.dmgK; this.durability = Math.max(0, from - dmg); if (this.durability < 0.5) this.durability = 0;
+    this.chain = 0; this.cleanFrom = this.s; if (press && stageOf(from) === this.stage) this.ev.push({ t: 'press', side: -side }); else this.ev.push({ t: 'hit', dmg, front, side, from: stageOf(from), to: this.stage });
+    if (this.durability <= 0) { this.dead = true; this.drifting = false; this.nitroT = 0; this.ev.push({ t: 'dead' }); }
+  }
+  /** Полиция остановила: заезд окончен */
+  bust() { this.busted = this.over = true; this.ev.push({ t: 'busted' }, { t: 'over' }); }
   revive() {
-    this.dead = this.over = false; this.deadT = 0; this.durability = T.reviveDurability; this.invuln = 2.5; this.setSpeed(16); this.yaw = this.yawRate = this.vd = this.slip = 0;
+    this.dead = this.over = this.busted = false; this.police.cops = []; this.police.on = false; this.police.caught = 0; this.police.next = Math.max(this.police.next, this.score + 3000);
+    this.deadT = 0; this.durability = Math.max(this.durability, T.reviveDurability); this.invuln = 2.5; this.setSpeed(16); this.yaw = this.yawRate = this.vd = this.slip = 0;
     this.traffic = this.traffic.filter((t) => t.s < this.s - 8 || t.s > this.s + 70);
   }
 }
