@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 export type V = [number, number, number];
-export type Skin = 'skin' | 'dark' | 'chrome' | 'steel' | 'titan' | 'belt' | 'carbon' | 'mesh' | 'satin';
+/** paint — всегда в цвет кузова, skin — выбранная отделка */
+export type Skin = 'paint' | 'skin' | 'dark' | 'chrome' | 'steel' | 'titan' | 'belt' | 'carbon' | 'mesh' | 'satin';
 export interface Piece { part: string; geo: THREE.BufferGeometry; mat: Skin }
 
 /** Замеры кузова: лучи вдоль осей по треугольникам выбранных деталей, в осях машины */
@@ -293,6 +294,18 @@ export function kit(b: Body, kind: string): Piece[] {
   }
   return out;
 }
+
+export type P2 = [number, number];
+/** Точек вдоль контура больше: ступеньки получаются чёткими */
+export function dense(q: P2[], n: number): P2[] { const d = [0]; for (let i = 1; i < q.length; i++) d.push(d[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return span(0, d[d.length - 1], n).map((t) => { let i = 1; while (i < d.length - 1 && d[i] < t) i++; const f = (t - d[i - 1]) / (d[i] - d[i - 1]); return [q[i - 1][0] + (q[i][0] - q[i - 1][0]) * f, q[i - 1][1] + (q[i][1] - q[i - 1][1]) * f]; }); }
+export const step = (a: number, b: number, x: number) => ease((x - a) / (b - a));
+
+/** Протягивает сечение вдоль контура бампера. sec: x и доля пути (0 — середина, 1 — колесо) → точки [наружу, высота] */
+export const sweep = (s: 1 | -1, q: P2[], sec: (x: number, u: number) => P2[], from = -1, to = 9): THREE.BufferGeometry[] => {
+  const n = q.length, nor = q.map((_, i): P2 => { const a = q[Math.max(0, i - 2)], c = q[Math.min(n - 1, i + 2)], dx = i ? c[0] - a[0] : 1, dz = i ? c[1] - a[1] : 0, l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; });
+  const row = (i: number, m: number) => sec(q[i][0], i / (n - 1)).map(([o, y]): V => [m * Math.max(0, q[i][0] + nor[i][0] * o), y, s * (q[i][1] + nor[i][1] * o)]), use = q.map((_, i) => i).filter((i) => i / (n - 1) >= from && i / (n - 1) <= to);
+  return from >= 0 ? [1, -1].map((m) => loft(use.map((i) => row(i, m)), true, true)) : [loft([...use.slice(1).reverse().map((i) => row(i, -1)), ...use.map((i) => row(i, 1))], true, true)];
+};
 
 export const floatWing = (b: Body) => wing(b, 'float');
 

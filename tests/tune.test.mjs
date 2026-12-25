@@ -21,3 +21,6 @@ test('тюнинг: «Автобан» только для Барона, сох�
   const k = CATS.find((c) => c.id === 'kit'), a = k.items.find((i) => i.id === 'auto'); assert.deepEqual(a.not, ['car1', 'car2', 'car3', 'car5']); assert.deepEqual([...a.skins].sort(), k.colors.map((_, i) => i));
   const s = parse(JSON.stringify({ ...fresh(), parts: ['kit:auto'], owned: { car4: { up: {}, color: 14, tune: { t: { kit: 'auto' }, c: { kit: 2 }, plate: '' } } } })); assert.equal(s.owned.car4.tune.t.kit, 'auto'); assert.equal(s.owned.car4.tune.c.kit, 2); assert.equal(s.owned.car4.color, 14);
 });
+test('тюнинг: «Дрифт» только для Кирпича', () => {
+  const k = CATS.find((c) => c.id === 'kit'), a = k.items.find((i) => i.id === 'drift'); assert.deepEqual(a.not, ['car1', 'car3', 'car4', 'car5']); assert.deepEqual([...a.skins].sort(), k.colors.map((_, i) => i));
+});

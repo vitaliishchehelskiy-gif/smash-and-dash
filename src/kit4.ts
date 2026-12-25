@@ -1,21 +1,10 @@
 // Обвес «Автобан» для Барона: двухъярусная губа со ступенькой, пороги с ребром, диффузор с плавниками и овальными окнами труб, спойлер на ножках.
 import * as THREE from 'three';
-import { DIM, done, ease, Field, floatWing, loft, mend, outline, panel, span, type Body, type Piece, type V } from './kit.ts';
-
-type P2 = [number, number];
-/** Точек вдоль контура больше: ступеньки получаются чёткими */
-function dense(q: P2[], n: number): P2[] { const d = [0]; for (let i = 1; i < q.length; i++) d.push(d[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); return span(0, d[d.length - 1], n).map((t) => { let i = 1; while (i < d.length - 1 && d[i] < t) i++; const f = (t - d[i - 1]) / (d[i] - d[i - 1]); return [q[i - 1][0] + (q[i][0] - q[i - 1][0]) * f, q[i - 1][1] + (q[i][1] - q[i - 1][1]) * f]; }); }
-const step = (a: number, b: number, x: number) => ease((x - a) / (b - a));
+import { dense, DIM, done, Field, floatWing, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type V } from './kit.ts';
 
 export function kit4(b: Body, spoiler: boolean): Piece[] {
   const d = DIM.car4, out: Piece[] = [], F = new Field(b.parts, (p, m) => !/^(steering|mirror|top|hood|trunk)/.test(p) && m !== 'glass' && m !== 'interior');
   const add = (part: string, list: THREE.BufferGeometry[], cr = 0.5) => out.push({ part, mat: 'skin', geo: done(list, cr) });
-  /** Протягивает сечение вдоль контура бампера. sec: x и доля пути (0 — середина, 1 — колесо) → точки [наружу, высота] */
-  const sweep = (s: 1 | -1, q: P2[], sec: (x: number, u: number) => P2[], from = -1, to = 9): THREE.BufferGeometry[] => {
-    const n = q.length, nor = q.map((_, i): P2 => { const a = q[Math.max(0, i - 2)], c = q[Math.min(n - 1, i + 2)], dx = i ? c[0] - a[0] : 1, dz = i ? c[1] - a[1] : 0, l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; });
-    const row = (i: number, m: number) => sec(q[i][0], i / (n - 1)).map(([o, y]): V => [m * Math.max(0, q[i][0] + nor[i][0] * o), y, s * (q[i][1] + nor[i][1] * o)]), use = q.map((_, i) => i).filter((i) => i / (n - 1) >= from && i / (n - 1) <= to);
-    return from >= 0 ? [1, -1].map((m) => loft(use.map((i) => row(i, m)), true, true)) : [loft([...use.slice(1).reverse().map((i) => row(i, -1)), ...use.map((i) => row(i, 1))], true, true)];
-  };
   /* ---------- перед ---------- */
   const fq = dense(outline(F, 1, d.front.at, b.hubs[0].z + b.hubs[0].R + 0.045), 110), front: THREE.BufferGeometry[] = [];
   const up = (u: number) => step(0.8, 1, u), low = (x: number) => 0.168 - 0.026 * step(0.4, 0.45, x); // к колесу губа поднимается, по краям от середины опущена ступенькой
