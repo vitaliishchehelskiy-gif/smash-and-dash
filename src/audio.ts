@@ -14,7 +14,7 @@ export class Sound {
       // Сирена: тон ходит вверх-вниз, из рупора — узкая полоса
       this.so = c.createOscillator(); this.so.type = 'sawtooth'; this.so.frequency.value = 950; const wob = c.createOscillator(), wg = c.createGain(), sf = c.createBiquadFilter(); wob.frequency.value = 0.42; wob.type = 'triangle'; wg.gain.value = 380; wob.connect(wg).connect(this.so.frequency); sf.type = 'bandpass'; sf.frequency.value = 1250; sf.Q.value = 1.4; this.sir = c.createGain(); this.sir.gain.value = 0; this.so.connect(sf).connect(this.sir).connect(this.master); wob.start(); this.so.start();
       const loop = (type: BiquadFilterType, f: number, q: number) => { const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.master); s.start(); return [g, fl] as const; };
-      this.wind = loop('lowpass', 700, 0.4)[0]; [this.tyre, this.tf] = loop('bandpass', 1900, 9); this.nit = loop('bandpass', 900, 0.8)[0];
+      this.wind = loop('lowpass', 700, 0.4)[0]; [this.tyre, this.tf] = loop('bandpass', 620, 0.9); this.nit = loop('bandpass', 900, 0.8)[0];
       if (this.held) void c.suspend();
     } catch { this.c = null; }
   }
@@ -28,7 +28,7 @@ export class Sound {
   drive(on: boolean, rpm: number, load: number, kmh: number, slip: number, nitro: number) {
     if (!this.c) return; const t = this.c.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.06);
     this.eng?.set(on, rpm, load, nitro, Math.min(0.1, t - this.at)); this.at = t;
-    set(this.wind.gain, on ? Math.min(0.32, (kmh / 300) ** 2 * 0.45) : 0); set(this.tyre.gain, on ? slip * 0.42 : 0); set(this.tf.frequency, 1500 + slip * 900); set(this.nit.gain, on ? nitro * 0.3 : 0);
+    set(this.wind.gain, on ? Math.min(0.32, (kmh / 300) ** 2 * 0.45) : 0); set(this.tyre.gain, on ? slip * 0.2 : 0); set(this.tf.frequency, 520 + slip * 260); set(this.nit.gain, on ? nitro * 0.3 : 0);
   }
   private burst(type: BiquadFilterType, f0: number, f1: number, dur: number, vol: number, q = 1) {
     if (!this.c) return; const c = this.c, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.15); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(this.master); s.start(t, Math.random()); s.stop(t + dur);
@@ -40,7 +40,7 @@ export class Sound {
   hit(big: boolean) { this.burst('lowpass', big ? 1800 : 2600, 90, big ? 0.7 : 0.45, 1.6); this.burst('highpass', 3000, 6000, 0.25, 0.4); this.tone(130, 38, 0.35, 0.9, 0, 'sine'); }
   shift() { this.eng?.shift(); this.burst('lowpass', 900, 200, 0.12, 0.3); }
   bump() { this.tone(95, 50, 0.16, 0.45, 0, 'sine'); }
-  scrape() { this.burst('bandpass', 3200, 1800, 0.3, 0.4, 4); }
+  scrape() { this.burst('bandpass', 1300, 700, 0.3, 0.45, 1.2); }
   police() { this.tone(740, 1250, 0.22, 0.2, 0, 'sawtooth'); this.tone(1250, 740, 0.25, 0.2, 0.22, 'sawtooth'); }
   task() { [659, 880, 1175].forEach((f, i) => this.tone(f, f, 0.2, 0.2, i * 0.09)); }
   nitro() { this.burst('lowpass', 300, 5000, 0.8, 0.8); }
