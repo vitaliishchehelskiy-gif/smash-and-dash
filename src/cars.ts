@@ -14,7 +14,7 @@ import { kit5 } from './kit5.ts';
 import { hood, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
-import { CARS, TRAFFIC, type CarDef } from './config.ts';
+import { CARS, POLICE, TRAFFIC, type CarDef } from './config.ts';
 
 const loader = new GLTFLoader();
 const cache = new Map<string, Promise<THREE.Group>>();
@@ -259,8 +259,27 @@ function lampAt(root: THREE.Object3D, name: string, rear: boolean): THREE.Vector
   if (!pts.length) return null; const b = new THREE.Box3().setFromPoints(pts), c = b.getCenter(new THREE.Vector3()); c.z = rear ? b.min.z : b.max.z; return c;
 }
 const TCOL = ['#b9bcc0', '#7a1f26', '#27446f', '#a48a4a', '#26292d', '#3f554c', '#7b8187', '#8a4a2c'];
-interface TV { root: THREE.Group; body: THREE.Object3D; wheels: THREE.Object3D[]; paint: THREE.MeshStandardMaterial[]; type: string; used: number; lamp: THREE.Vector3 | null; swap: [THREE.Mesh, THREE.Material, THREE.Material][] }
+interface TV { root: THREE.Group; /** балка с мигалками у полиции */ bar?: THREE.Group; body: THREE.Object3D; wheels: THREE.Object3D[]; paint: THREE.MeshStandardMaterial[]; type: string; used: number; lamp: THREE.Vector3 | null; swap: [THREE.Mesh, THREE.Material, THREE.Material][] }
 /** Пул моделей трафика */
+/** Раскраска полиции: чёрная машина, белые двери и крыша, надпись на борту */
+function livery(m: THREE.Material) {
+  copText ??= canvasTex(512, 128, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 512, 128); c.fillStyle = '#10141c'; c.font = 'italic 900 92px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('POLICE', 256, 70); });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tCop = { value: copText }; s.vertexShader = 'varying vec3 vCop; varying vec3 vCn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCop = position; vCn = normal;');
+    s.fragmentShader = 'varying vec3 vCop; varying vec3 vCn; uniform sampler2D tCop;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 q = vCop * 2.1785; q.y += .743; float door = step(abs(q.z + .16), 1.02) * step(.3, q.y), roof = step(1.12, q.y); vec3 c = mix(vec3(.012, .014, .02), vec3(.86), max(door, roof));
+        vec2 u = vec2((q.z + .16) * sign(q.x) * -.62 + .5, (q.y - .57) / .29); if (abs(vCn.x) > .4 && u.x > 0. && u.x < 1. && u.y > 0. && u.y < 1.) c *= texture2D(tCop, u).rgb; diffuseColor.rgb = c; }`);
+  };
+  m.customProgramCacheKey = () => 'cop'; m.needsUpdate = true;
+}
+let copText: THREE.Texture | null = null;
+const canvasTex = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => { const e = document.createElement('canvas'); e.width = w; e.height = h; draw(e.getContext('2d')!); const t = new THREE.CanvasTexture(e); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+/** Балка с мигалками: два цветных блока на чёрном основании */
+function lightBar() {
+  const g = new THREE.Group(), add = (w: number, h: number, d: number, x: number, y: number, m: THREE.Material) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, -0.12); g.add(o); return o; };
+  add(1.14, 0.05, 0.3, 0, 1.355, new THREE.MeshLambertMaterial({ color: 0x14161a })); add(0.16, 0.1, 0.24, 0, 1.42, new THREE.MeshLambertMaterial({ color: 0xc9ccd0 }));
+  add(0.46, 0.115, 0.27, 0.33, 1.43, new THREE.MeshBasicMaterial({ color: 0xff1a12 })); add(0.46, 0.115, 0.27, -0.33, 1.43, new THREE.MeshBasicMaterial({ color: 0x1a4cff })); return g;
+}
 export class TrafficView {
   private pool: TV[] = []; private scene: THREE.Scene; private src = new Map<string, THREE.Group>(); private by = new Map<number, TV>();
   private rich = true;
@@ -269,16 +288,16 @@ export class TrafficView {
   constructor(scene: THREE.Scene) { this.scene = scene; }
   async load(ids: string[]) { await Promise.all(ids.map(async (id) => this.src.set(id, await loadModel('traffic/' + id)))); }
   private take(type: string): TV {
-    const id = this.src.has(type) ? type : this.src.keys().next().value!;
+    const cop = type === 'police', id = cop || this.src.has(type) ? type : this.src.keys().next().value!;
     let t = this.pool.find((p) => p.used < 0 && p.type === id);
     if (!t) {
-      const g = this.src.get(id)!.clone(true), root = new THREE.Group(), wheels: THREE.Object3D[] = [], paint: THREE.MeshStandardMaterial[] = [], swap: TV['swap'] = []; let body = g as THREE.Object3D;
+      const g = this.src.get(cop ? 'sedan' : id)!.clone(true), root = new THREE.Group(), wheels: THREE.Object3D[] = [], paint: THREE.MeshStandardMaterial[] = [], swap: TV['swap'] = []; let body = g as THREE.Object3D;
       g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const src = m.material as THREE.MeshStandardMaterial, a = new THREE.MeshStandardMaterial({ name: src.name, map: src.map, color: src.color, side: src.side, vertexColors: src.vertexColors, roughness: src.name === 'paint' ? 0.3 : src.name === 'glass' ? 0.06 : 0.6, metalness: 0, envMapIntensity: src.name === 'glass' ? 1.3 : 1 }); m.material = a; // трафик простой, но с бликами: без них машины выглядят чёрными дырами
         m.castShadow = a.name !== 'glass'; m.receiveShadow = true; if (a.name === 'paint') paint.push(a); else if (a.name === 'glass') { a.color.set(0x10181d); a.opacity = 0.82; a.transparent = true; } else if (a.name === 'lights') { a.emissive.set(0xffffff); a.emissiveMap = a.map; a.emissiveIntensity = 0.45; }
         const low = new THREE.MeshLambertMaterial({ name: a.name, map: a.map, side: a.side, vertexColors: a.vertexColors, opacity: a.opacity, transparent: a.transparent, emissive: a.emissive, emissiveMap: a.emissiveMap, emissiveIntensity: a.emissiveIntensity }); low.color = a.color; swap.push([m, low, a]); m.material = this.rich ? a : low; } });
       for (const c of [...g.children]) if (c.name.startsWith('wheel')) wheels.push(c); else if (c.name === 'body') body = c;
-      const def = TRAFFIC.find((d) => d.id === id)!; root.add(g, blobShadow(def.half[0] * 2, def.half[1] * 2)); this.scene.add(root);
-      t = { root, body, wheels, paint, type: id, used: -1, lamp: lampAt(g, 'lights', true), swap }; this.pool.push(t);
+      const def = cop ? POLICE : TRAFFIC.find((d) => d.id === id)!; if (cop) for (const [, low, std] of swap) if (std.name === 'paint') { livery(low); livery(std); } root.add(g, blobShadow(def.half[0] * 2, def.half[1] * 2)); this.scene.add(root); const bar = cop ? lightBar() : undefined; if (bar) body.parent!.add(bar);
+      t = { bar, root, body, wheels, paint, type: id, used: -1, lamp: lampAt(g, 'lights', true), swap }; this.pool.push(t);
     }
     return t;
   }
@@ -287,7 +306,7 @@ export class TrafficView {
     for (const [id, v] of this.by) if (!live.has(id)) { v.used = -1; v.root.visible = false; this.by.delete(id); }
     for (const t of list) {
       let v = this.by.get(t.id);
-      if (!v) { v = this.take(t.def.id); v.used = t.id; v.root.visible = true; v.paint.forEach((p) => p.color.set(TCOL[t.color % TCOL.length])); this.by.set(t.id, v); }
+      if (!v) { v = this.take(t.def.id); v.used = t.id; v.root.visible = true; v.paint.forEach((p) => p.color.set(t.def.id === 'police' ? 0xffffff : TCOL[t.color % TCOL.length])); this.by.set(t.id, v); }
       place(t, v);
     }
   }

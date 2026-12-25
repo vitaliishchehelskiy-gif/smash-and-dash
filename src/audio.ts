@@ -1,7 +1,8 @@
+import { Engine } from './engine.ts';
 /** Весь звук синтезируется, файлов нет. */
 export class Sound {
   private c: AudioContext | null = null; private master!: GainNode; private noise!: AudioBuffer;
-  private e1!: OscillatorNode; private e2!: OscillatorNode; private eg!: GainNode; private ef!: BiquadFilterNode; private wind!: GainNode; private tyre!: GainNode; private tf!: BiquadFilterNode; private nit!: GainNode;
+  private eng: Engine | null = null; private id = 'car1'; private bus!: GainNode; private sir!: GainNode; private so!: OscillatorNode; private at = 0; private wind!: GainNode; private tyre!: GainNode; private tf!: BiquadFilterNode; private nit!: GainNode;
   enabled = true; private held = false;
   /** Вызывается из жеста пользователя */
   unlock() {
@@ -9,8 +10,9 @@ export class Sound {
     try {
       const c = (this.c = new AudioContext()); this.master = c.createGain(); this.master.gain.value = this.enabled ? 0.5 : 0; const comp = c.createDynamicsCompressor(); this.master.connect(comp).connect(c.destination);
       this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      this.ef = c.createBiquadFilter(); this.ef.type = 'lowpass'; this.eg = c.createGain(); this.eg.gain.value = 0; this.ef.connect(this.eg).connect(this.master);
-      this.e1 = c.createOscillator(); this.e1.type = 'sawtooth'; this.e2 = c.createOscillator(); this.e2.type = 'square'; for (const o of [this.e1, this.e2]) { o.frequency.value = 50; o.connect(this.ef); o.start(); }
+      this.bus = c.createGain(); this.bus.connect(this.master); this.eng = new Engine(c, this.id, this.noise, this.bus);
+      // Сирена: тон ходит вверх-вниз, из рупора — узкая полоса
+      this.so = c.createOscillator(); this.so.type = 'sawtooth'; this.so.frequency.value = 950; const wob = c.createOscillator(), wg = c.createGain(), sf = c.createBiquadFilter(); wob.frequency.value = 0.42; wob.type = 'triangle'; wg.gain.value = 380; wob.connect(wg).connect(this.so.frequency); sf.type = 'bandpass'; sf.frequency.value = 1250; sf.Q.value = 1.4; this.sir = c.createGain(); this.sir.gain.value = 0; this.so.connect(sf).connect(this.sir).connect(this.master); wob.start(); this.so.start();
       const loop = (type: BiquadFilterType, f: number, q: number) => { const s = c.createBufferSource(); s.buffer = this.noise; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(this.master); s.start(); return [g, fl] as const; };
       this.wind = loop('lowpass', 700, 0.4)[0]; [this.tyre, this.tf] = loop('bandpass', 1900, 9); this.nit = loop('bandpass', 900, 0.8)[0];
       if (this.held) void c.suspend();
@@ -18,11 +20,14 @@ export class Sound {
   }
   setEnabled(v: boolean) { this.enabled = v; if (this.c) this.master.gain.setTargetAtTime(v ? 0.5 : 0, this.c.currentTime, 0.03); }
   hold(v: boolean) { this.held = v; if (this.c) void (v ? this.c.suspend() : this.c.resume()); }
+  /** Мотор машины: у каждой свой голос */
+  engine(id: string) { if (this.id === id && this.eng) return; this.id = id; if (this.c) { this.eng?.stop(); this.eng = new Engine(this.c, id, this.noise, this.bus); } }
+  /** Сирена: 0 — нет погони, 1 — полиция рядом */
+  siren(k: number) { if (this.c) this.sir.gain.setTargetAtTime(k * 0.14, this.c.currentTime, 0.15); }
   /** rpm 0..1, load — нажат ли газ, скольжение 0..1, нитро 0..1, on — идёт заезд */
   drive(on: boolean, rpm: number, load: number, kmh: number, slip: number, nitro: number) {
     if (!this.c) return; const t = this.c.currentTime, set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.06);
-    const r = rpm, f = 26 + r * 98 + nitro * 14;
-    set(this.e1.frequency, f); set(this.e2.frequency, f * 0.502); set(this.ef.frequency, 200 + r * 420 + load * (260 + r * 420) + nitro * 600); set(this.eg.gain, on ? 0.075 + load * 0.06 + nitro * 0.05 : 0);
+    this.eng?.set(on, rpm, load, nitro, Math.min(0.1, t - this.at)); this.at = t;
     set(this.wind.gain, on ? Math.min(0.32, (kmh / 300) ** 2 * 0.45) : 0); set(this.tyre.gain, on ? slip * 0.42 : 0); set(this.tf.frequency, 1500 + slip * 900); set(this.nit.gain, on ? nitro * 0.3 : 0);
   }
   private burst(type: BiquadFilterType, f0: number, f1: number, dur: number, vol: number, q = 1) {
@@ -33,9 +38,11 @@ export class Sound {
   }
   near(chain: number) { this.burst('bandpass', 2600, 500, 0.35, 0.7, 2); const b = 520 * 1.122 ** (chain * 2); this.tone(b, b, 0.12, 0.2); this.tone(b * 1.5, b * 1.5, 0.16, 0.2, 0.07); }
   hit(big: boolean) { this.burst('lowpass', big ? 1800 : 2600, 90, big ? 0.7 : 0.45, 1.6); this.burst('highpass', 3000, 6000, 0.25, 0.4); this.tone(130, 38, 0.35, 0.9, 0, 'sine'); }
-  shift() { this.burst('lowpass', 900, 200, 0.12, 0.3); }
+  shift() { this.eng?.shift(); this.burst('lowpass', 900, 200, 0.12, 0.3); }
   bump() { this.tone(95, 50, 0.16, 0.45, 0, 'sine'); }
   scrape() { this.burst('bandpass', 3200, 1800, 0.3, 0.4, 4); }
+  police() { this.tone(740, 1250, 0.22, 0.2, 0, 'sawtooth'); this.tone(1250, 740, 0.25, 0.2, 0.22, 'sawtooth'); }
+  task() { [659, 880, 1175].forEach((f, i) => this.tone(f, f, 0.2, 0.2, i * 0.09)); }
   nitro() { this.burst('lowpass', 300, 5000, 0.8, 0.8); }
   full() { this.tone(660, 660, 0.09, 0.18); this.tone(990, 990, 0.18, 0.18, 0.09); }
   click() { this.tone(700, 480, 0.06, 0.15); }

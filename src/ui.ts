@@ -1,5 +1,6 @@
-import { CARS, CREDITS, UPGRADES, UPGRADE_MAX, upgradeCost } from './config.ts';
+import { CARS, CREDITS, DRIVE_MAX, PRESETS, UPGRADES, UPGRADE_MAX, upgradeCost } from './config.ts';
 import { lang, num, t, type Key } from './i18n.ts';
+import type { Drive } from './config.ts';
 import { ART, DEFS, WHEEL } from './controls.ts';
 import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item } from './parts.ts';
 import type { Save } from './save.ts';
@@ -9,8 +10,10 @@ const I = { gas: S('M8 2h7l1 13H8zM6 17h12v2H6zM10 5h3v1.500h-3zM10 8.500h3V10h-
 const btn = (id: string, label: string, cls = '') => `<button class="btn ${cls}" data-a="${id}"><span>${label}</span></button>`;
 const bar = (v: number, n: number, c = '') => `<div class="bar" ${c ? `style="--c:${c}"` : ''}>${Array.from({ length: n }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</div>`;
 const coin = '<span class="coin"></span>';
-export interface Hud { score: number; mult: number; chain: number; durability: number; nitro: number; nitroOn: boolean; kmh: number; gear: string; on: string; /** поворот руля на экране, рад */ wheel: number }
-export interface Result { score: number; best: number; record: boolean; coins: number; passes: number; top: number; canContinue: boolean; canDouble: boolean }
+export interface Hud { score: number; mult: number; chain: number; durability: number; nitro: number; nitroOn: boolean; kmh: number; gear: string; on: string; /** поворот руля на экране, рад */ wheel: number; /** сделано по заданиям, 0..1 */ tasks: number[]; /** секунд до конца погони, −1 — погони нет */ chase: number; caught: number }
+export interface Result { score: number; best: number; record: boolean; coins: number; passes: number; top: number; canContinue: boolean; canDouble: boolean; busted: boolean; tasks: TaskRow[] }
+export interface TaskRow { text: string; pay: number; k: number; done: boolean }
+const taskList = (l: TaskRow[], cls = '') => (l.length ? `<div class="tasks ${cls}">${l.map((x) => `<div class="tk ${x.done ? 'ok' : ''}"><span>${x.done ? '✓ ' : ''}${x.text}</span><b>${coin}${num(x.pay)}</b><i style="width:${Math.round(x.k * 100)}%"></i></div>`).join('')}</div>` : '');
 
 export class UI {
   el: HTMLElement; private acts: (a: string) => void; private main: HTMLElement; private over: HTMLElement; private last: Partial<Record<string, string | number | boolean>> = {}; private $: Record<string, HTMLElement> = {};
@@ -28,18 +31,20 @@ export class UI {
     const c = (id: Key, name: Key) => `<button class="ctl ${id}" data-pad="${id}" aria-label="${t(name)}">${ART[id]}<span>${t(name)}</span></button>`;
     return `${DEFS}<div class="tl">${this.arrows ? ['left', 'right'].map((k) => `<button class="ctl arrow" data-pad="${k}" aria-label="${t(k as Key)}">${I[k as 'left']}</button>`).join('') : `<button class="wheel" data-wheel aria-label="${t('wheel')}"><i id="wh">${WHEEL}</i></button>`}</div><div class="trc">${c('nitro', 'nitro')}${c('drift', 'hand')}${c('brake', 'brake')}${c('gas', 'gas')}</div>`;
   }
-  hud() {
+  hud(tasks: TaskRow[]) {
     const pad = (id: Key, inner: string, key = '') => `<button class="act" data-pad="${id}" aria-label="${t(id)}">${inner}${id === 'left' || id === 'right' ? '' : `<span>${t(id)}</span>`}${key ? `<kbd>${key}</kbd>` : ''}</button>`;
     this.last = {};
-    this.main.innerHTML = `<div class="hud"><div class="flash" id="fl"></div><div class="p score"><small>${t('score')}</small><b id="sc">0</b></div><div class="mult"><i id="mu">×1</i><i id="ch" class="c" hidden></i></div>
+    this.main.innerHTML = `<div class="hud"><div class="flash" id="fl"></div><div class="p score"><small>${t('score')}</small><b id="sc">0</b></div><div class="mult"><i id="mu">×1</i><i id="ch" class="c" hidden></i></div>${taskList(tasks, 'run')}<div class="chase" id="cz" hidden><b></b><span></span></div>
       <div class="tr"><div class="p body"><small><span>${t('body')}</span><span id="du">100%</span></small><div class="bar" id="db">${'<i></i>'.repeat(12)}</div></div><button class="p ico" data-a="cam" aria-label="${t('cam')}">${I.cam}</button><button class="p ico" data-a="pause" aria-label="${t('pause')}">${I.pause}</button></div>
       <div class="p speed"><b id="sp">0</b><small>${t('kmh')} · <i id="ge">N</i></small></div>
       ${this.touch ? this.phone() : `<div class="pads l">${pad('left', I.left)}${pad('right', I.right)}</div><div class="pads r">${pad('nitro', '<div class="fill" id="nf"></div>' + I.nitro, 'Shift')}${pad('drift', I.drift, t('space'))}${pad('brake', I.brake, 'S')}${pad('gas', I.gas, 'W')}</div>`}
       <div class="pops" id="po"></div><div id="hi"></div></div>`;
-    this.$ = Object.fromEntries(['fl', 'sc', 'mu', 'ch', 'du', 'db', 'sp', 'ge', 'nf', 'po', 'hi'].map((i) => [i, document.getElementById(i)!]));
+    this.$ = Object.fromEntries(['fl', 'sc', 'mu', 'ch', 'du', 'db', 'sp', 'ge', 'nf', 'po', 'hi', 'cz'].map((i) => [i, document.getElementById(i)!]));
     this.wheel = this.main.querySelector('[data-wheel]'); const wh = document.getElementById('wh'); if (wh) this.$.wh = wh;
     this.pads = Object.fromEntries([...this.main.querySelectorAll<HTMLElement>('[data-pad]')].map((p) => [p.dataset.pad!, p]));
   }
+  /** Задание выполнено: строка зеленеет */
+  task(i: number, text: string, pay: number) { const e = this.main.querySelectorAll('.tasks.run .tk')[i]; e?.classList.add('ok'); this.pop(`${t('taskDone')} +${num(pay)}`, 'g'); if (e) e.querySelector('span')!.textContent = '✓ ' + text; }
   private set(k: string, v: string | number | boolean, f: () => void) { if (this.last[k] !== v) { this.last[k] = v; f(); } }
   update(h: Hud) {
     const $ = this.$; if (!$.sc) return;
@@ -53,6 +58,8 @@ export class UI {
     if ($.wh) { const a = Math.round(h.wheel * 57.3); this.set('wh', a, () => ($.wh.style.transform = `rotate(${a}deg)`)); }
     this.set('bn', h.nitro >= 1 && !h.nitroOn, () => this.pads.nitro.classList.toggle('full', h.nitro >= 1 && !h.nitroOn));
     this.set('on', h.on, () => { const on = h.on.split(' '); for (const k in this.pads) this.pads[k].classList.toggle('on', on.includes(k)); });
+    h.tasks.forEach((v, i) => { const w = Math.round(v * 50) * 2; this.set('tk' + i, w, () => { const e = this.main.querySelectorAll<HTMLElement>('.tasks.run .tk i')[i]; if (e) e.style.width = w + '%'; }); });
+    const cz = h.chase < 0 ? '' : h.caught > 0.12 ? t('keepGo') : String(Math.ceil(h.chase)); this.set('cz', cz, () => { $.cz.hidden = !cz; $.cz.children[0].textContent = t('chase'); $.cz.children[1].textContent = cz; });
     this.set('ge', h.gear, () => ($.ge.textContent = h.gear));
   }
   pop(text: string, cls = '') { const p = this.$.po; if (!p) return; const d = document.createElement('div'); d.textContent = text; d.className = cls; d.style.top = p.children.length * 26 + 'px'; p.append(d); setTimeout(() => d.remove(), 1000); while (p.children.length > 4) p.firstChild!.remove(); }
@@ -60,12 +67,12 @@ export class UI {
   hint(k: Key | null, arrows = false) { if (this.$.hi) this.$.hi.innerHTML = k ? `${arrows ? `<div class="sides">${I.left}${I.right}</div>` : ''}<div class="hint">${t(k)}</div>` : ''; }
   close() { this.over.innerHTML = ''; }
   toast(k: Key) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k); this.el.append(d); setTimeout(() => d.remove(), 1900); }
-  pause() { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${btn('resume', t('resume'), 'big')}${btn('settings', t('settings'), 'dark')}${btn('garage', t('garage'), 'dark')}</div></div>`; }
+  pause(tasks: TaskRow[]) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${btn('resume', t('resume'), 'big')}${btn('settings', t('settings'), 'dark')}${btn('garage', t('garage'), 'dark')}</div></div>`; }
   result(r: Result) {
-    this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('over')}</h1><div class="big-n">${num(r.score)}</div>
+    this.over.innerHTML = `<div class="dlg"><div class="box res"><h1>${t(r.busted ? 'busted' : 'over')}</h1><div class="big-n">${num(r.score)}</div>
       <div class="sub ${r.record ? 'rec' : ''}">${r.record ? t('record') : `${t('best')}: ${num(r.best)} · ${t('toBest')}: ${num(r.best - r.score)}`}</div>
-      <div class="row"><span>${t('coins')}</span><span>${coin}+${num(r.coins)}</span></div><div class="row"><span>${t('passes')}</span><span>${r.passes}</span></div><div class="row"><span>${t('top')}</span><span>${Math.round(r.top)} ${t('kmh')}</span></div>
-      ${btn('again', t('again'), 'big')}${r.canContinue ? btn('continue', '▶ ' + t('contAd'), 'blue') : ''}${r.canDouble && r.coins > 0 ? btn('double', '▶ ' + t('dblAd'), 'blue') : ''}${btn('garage', t('garage'), 'dark')}</div></div>`;
+      <div class="rl"><div class="row"><span>${t('coins')}</span><span>${coin}+${num(r.coins)}</span></div><div class="row"><span>${t('passes')}</span><span>${r.passes}</span></div><div class="row"><span>${t('top')}</span><span>${Math.round(r.top)} ${t('kmh')}</span></div>${taskList(r.tasks)}</div>
+      <div class="rr">${btn('again', t('again'), 'big')}${r.canContinue ? btn('continue', '▶ ' + t('contAd'), 'blue') : ''}${r.canDouble && r.coins > 0 ? btn('double', '▶ ' + t('dblAd'), 'blue') : ''}${btn('garage', t('garage'), 'dark')}</div></div></div>`;
   }
   settings(s: Save) {
     const seg = (a: string, cur: number, l: string[]) => `<span class="seg">${l.map((x, i) => btn(`${a}:${i}`, x, i === cur ? '' : 'dark')).join('')}</span>`;
@@ -76,7 +83,15 @@ export class UI {
   /** Список разделов тюнинга; под названием — что стоит сейчас */
   tuning(car: string, s: Save) {
     const o = s.owned[car].tune, now = (c: CatDef) => { if (c.id === 'plate') return o.plate || PLATES[car]; const i = c.items.find((x) => x.id === o.t[c.id]); return i ? i.name[lang()] : t('stock'); };
-    this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${t('tune')}</b></div><div class="cats scroll">${CATS.map((c) => `<button class="catb ${o.t[c.id] || (c.id === 'plate' && o.plate) ? 'has' : ''}" data-a="tab:${c.id}"><b>${c.name[lang()]}</b><small>${now(c)}</small></button>`).join('')}</div></div>${this.bar2(s)}<div class="go">${btn('tuneback', t('done'), 'big')}</div></div>`;
+    this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${t('tune')}</b></div><div class="cats scroll"><button class="catb set ${this.preset(s.owned[car].set) === 'norm' ? '' : 'has'}" data-a="setup"><b>${t('setup')}</b><small>${this.setName(s.owned[car].set)}</small></button>${CATS.map((c) => `<button class="catb ${o.t[c.id] || (c.id === 'plate' && o.plate) ? 'has' : ''}" data-a="tab:${c.id}"><b>${c.name[lang()]}</b><small>${now(c)}</small></button>`).join('')}</div></div>${this.bar2(s)}<div class="go">${btn('tuneback', t('done'), 'big')}</div></div>`;
+  }
+  private preset(d: Drive) { return (Object.keys(PRESETS) as (keyof typeof PRESETS)[]).find((k) => PRESETS[k].lock === d.lock && PRESETS[k].susp === d.susp && PRESETS[k].tyre === d.tyre); }
+  private setName(d: Drive) { const p = this.preset(d); return p ? t(p === 'drift' ? 'driftSet' : p) : lang() === 'ru' ? 'Своя' : 'Custom'; }
+  /** Настройка под стиль езды: готовые наборы и три ручки */
+  setup(car: string, s: Save) {
+    const d = s.owned[car].set, p = this.preset(d), step = (k: 'lock' | 'susp', name: Key, a: Key, b: Key) => `<div class="p knob"><div><small>${t(name)}</small>${bar(d[k] + 1, 5, 'var(--y)')}</div><div class="kb">${btn(`knob:${k}-`, t(a), d[k] <= 0 ? 'dark no' : 'dark')}${btn(`knob:${k}+`, t(b), d[k] >= DRIVE_MAX[k] ? 'dark no' : 'dark')}</div></div>`;
+    this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${t('setup')}</b><small>${this.setName(d)}</small></div><div class="setp scroll"><div class="three">${(['race', 'norm', 'drift'] as const).map((k) => btn('preset:' + k, t(k === 'drift' ? 'driftSet' : k), p === k ? '' : 'dark')).join('')}</div>
+      ${step('lock', 'lock', 'less', 'more')}${step('susp', 'susp', 'soft', 'hard')}<div class="p knob"><div><small>${t('tyres')}</small></div><div class="kb">${[0, 1, 2].map((k) => btn('tyre:' + k, t(('tyre' + k) as Key), d.tyre === k ? '' : 'dark')).join('')}</div></div><div class="note">${t('setHint')}</div></div></div>${this.bar2(s)}<div class="go">${btn('tuneback', t('done'), 'big')}</div></div>`;
   }
   /** Раздел тюнинга; id — что сейчас на машине, пустая строка — заводское */
   tab(car: string, s: Save, c: Cat, id: string) {
@@ -97,13 +112,14 @@ export class UI {
     this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${cat('plate').name[lang()]}</b></div><input class="plate" maxlength="8" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="${PLATES[car]}" value="${cur}" aria-label="${t('plateHint')}"><div class="note">${t('plateHint')}</div>${cur ? `<div>${btn('platereset', t('reset'), 'dark')}</div>` : ''}</div>${this.bar2(s)}<div class="go">${btn('tuneback', t('done'), 'big')}</div></div>`;
     const el = this.main.querySelector('input')!; el.addEventListener('input', () => { const v = cleanPlate(el.value); if (v !== el.value) el.value = v; on(v); });
   }
-  garage(i: number, s: Save) {
+  garage(i: number, s: Save, tasks: TaskRow[]) {
     const c = CARS[i], own = s.owned[c.id], up = own?.up ?? { handling: 0, nitro: 0, armor: 0 }, st = (k: Key, v: number, col: string) => `<div class="p"><small>${t(k)}</small>${bar(Math.round(v), 10, col)}</div>`;
     this.main.innerHTML = `<div class="gar"><div class="gl"><div class="name"><i>${c.cls}</i><b>${c.name[lang()]}</b></div>
       <div class="stats">${st('speed', 5 + (c.speed - 1) * 57, '#37b6ff')}${st('handling', c.lat - 4 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
       <div class="sw">${c.colors.map((x, k) => `<button data-a="color:${k}" class="${own && own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`).join('')}</div>
       ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="p" style="padding:.7em 1em"><span style="display:block">${t('buyFirst')}</span></div>`}</div>
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
+      ${tasks.length ? `<div class="gt"><small>${t('tasks')}</small>${taskList(tasks)}</div>` : ''}
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>
       <div class="go gm"><div class="maps">${(['map0', 'map1', 'map2'] as const).map((k, m) => btn('map:' + m, t(k), s.map === m ? '' : 'dark')).join('')}</div><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
   }

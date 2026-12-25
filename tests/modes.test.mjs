@@ -55,3 +55,13 @@ test('задания: занос на серпантине засчитывае�
   while (s.s < q.a + 30) { empty(s); s.step({ ...idle, gas: s.v > 30 ? 0 : 1 }); } for (let i = 0; i < 300; i++) { empty(s); s.step({ ...idle, steer: g, brake: i < 12 ? 1 : 0 }); }
   assert.ok(met({ k: 'hold', l: 0 }, s), String(s.stat.drift));
 });
+
+test('сохранение: настройка своя у каждой машины, мусор чистится, старые сохранения читаются', async () => {
+  const { parse, fresh, newCar } = await import('../src/save.ts'), { CATS } = await import('../src/parts.ts'), { TASKS } = await import('../src/tasks.ts'), { CARS, DRIVE } = await import('../src/config.ts');
+  const old = JSON.parse(JSON.stringify(fresh())); delete old.tasks; delete old.done; for (const o of Object.values(old.owned)) delete o.set;
+  const p = parse(JSON.stringify(old)); assert.deepEqual(p.owned[p.car].set, DRIVE); assert.deepEqual(p.tasks, []); assert.equal(p.done, 0);
+  const s = fresh(), [a, b] = CARS; s.owned[a.id] = newCar(); s.owned[b.id] = newCar(); s.owned[a.id].set = { lock: 4, susp: 1, tyre: 0 }; const q = parse(JSON.stringify(s)); assert.deepEqual(q.owned[a.id].set, { lock: 4, susp: 1, tyre: 0 }); assert.deepEqual(q.owned[b.id].set, DRIVE);
+  s.owned[a.id].set = { lock: 99, susp: -5, tyre: 'x' }; s.tasks = [{ k: 'zzz', l: 1 }, 5, null, { k: TASKS[0].k ?? TASKS[0].id, l: 1e9 }]; const w = parse(JSON.stringify(s)), d = w.owned[a.id].set; assert.ok(d.lock <= 4 && d.susp >= 0 && d.tyre >= 0 && d.tyre <= 2); assert.ok(w.tasks.length <= 1);
+  // Всё куплено и надето — всё равно меньше 10 КБ
+  for (const c of CARS) { const o = newCar(); for (const k of CATS) if (k.items.length) { o.tune.t[k.id] = k.items.at(-1).id; o.tune.c[k.id] = 9; } o.tune.plate = 'АБВГДЕЖЗ'; s.owned[c.id] = o; } s.parts = CATS.flatMap((k) => k.items.map((i) => k.id + ':' + i.id)); assert.ok(new TextEncoder().encode(JSON.stringify(s)).length < 10240);
+});
