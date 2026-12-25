@@ -14,6 +14,7 @@ import { kit5 } from './kit5.ts';
 import { hood, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
+import { catchNeon, Neon } from './neon.ts';
 import { CARS, POLICE, TRAFFIC, type CarDef } from './config.ts';
 
 const loader = new GLTFLoader();
@@ -58,15 +59,6 @@ const TUCK: Record<string, [number, number, number]> = {
 };
 /** Тонировка: прозрачность, цвет */
 const TINT: Record<string, [number, number]> = { light: [0.62, 0x080d10], dark: [0.86, 0x040607], limo: [0.985, 0x010102], gold: [0.9, 0x6b4208], blue: [0.88, 0x06234f], violet: [0.88, 0x2a0b50] };
-let neonTex: THREE.Texture | null = null;
-/** Пятно света под машиной */
-function neonGlow(w: number, l: number) {
-  if (!neonTex) { const c = document.createElement('canvas'); c.width = 128; c.height = 256; const x = c.getContext('2d')!, d = x.createImageData(128, 256); for (let j = 0; j < 256; j++) for (let i = 0; i < 128; i++) { const u = Math.abs(i / 63.5 - 1) * 1.6, v = Math.abs(j / 127.5 - 1) * 1.28, q = Math.hypot(Math.max(0, u - 0.86), Math.max(0, v - 0.92) * 1.6), k = Math.max(0, 1 - q / 0.44) ** 2.2 * Math.min(1, 0.55 + 0.5 * Math.max(u, v)), o = (j * 128 + i) * 4; d.data[o] = d.data[o + 1] = d.data[o + 2] = 255 * k; d.data[o + 3] = 255; } x.putImageData(d, 0, 0); neonTex = new THREE.CanvasTexture(c); }
-  const g = new THREE.Group(), m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, l * 1.28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: neonTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })); m.position.y = 0.03; m.renderOrder = 2;
-  const tube = new THREE.MeshBasicMaterial({ toneMapped: false }); for (const s of [-1, 1]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, l * 0.4, 8).rotateX(Math.PI / 2), tube); t.position.set(s * w * 0.4, 0.15, 0.05); g.add(t); }
-  g.add(m); g.userData.mats = [m.material, tube]; return g;
-}
-
 let blobTex: THREE.Texture | null = null;
 /** Мягкая тень под машиной */
 export function blobShadow(w: number, l: number) {
@@ -125,7 +117,7 @@ export class CarView {
   setRims(src: THREE.Object3D | null, finish = 0) { fitRims(this.def.id, this.hubs, src, finish); }
   /** Насколько опущен кузов, цвета огня, дыма и фар, концы труб */
   drop = 0; flame = '#5aa6ff'; smoke = ''; lamp2 = ''; tips: [number, number, number][] = []; front: THREE.Vector3 | null; custom = false;
-  private fin = PAINTS['']; private lights: THREE.MeshStandardMaterial[] = []; private keys: Partial<Record<Cat | 'body', string>> = {}; private added = new Map<Cat, THREE.Mesh[]>(); private neon: THREE.Group | null = null; private neonHex = ''; /** модель поставленных дисков */ rim: THREE.Object3D | null = null; private swapped: [THREE.Mesh, THREE.Material][] = []; private trims: [THREE.Mesh, THREE.Material][] = []; private gone: Record<string, THREE.Mesh[]> = {};
+  private fin = PAINTS['']; private lights: THREE.MeshStandardMaterial[] = []; private keys: Partial<Record<Cat | 'body', string>> = {}; private added = new Map<Cat, THREE.Mesh[]>(); private neon: Neon | null = null; private neonHex = ''; /** модель поставленных дисков */ rim: THREE.Object3D | null = null; private swapped: [THREE.Mesh, THREE.Material][] = []; private trims: [THREE.Mesh, THREE.Material][] = []; private gone: Record<string, THREE.Mesh[]> = {};
   /** Применяет весь тюнинг; перестраивает только то, что изменилось. Кузов должен быть целым */
   tune(s: Setup, color: number, rim: THREE.Object3D | null) {
     const id = this.def.id, v = (c: Cat) => (cat(c).items.some((i: Item) => i.id === s.t[c] && !i.not?.includes(id)) ? s.t[c]! : ''), n = (c: Cat) => s.c[c] ?? 0, fresh = (c: Cat | 'body', key: string) => (this.keys[c] === key ? false : ((this.keys[c] = key), true));
@@ -140,7 +132,7 @@ export class CarView {
     for (const h of this.hubs) { const q = h.left ? 1 : -1; h.axle.position.set(0, h.at.y + Math.sin(camber) * h.w * 0.28, h.at.z); h.axle.userData.x = h.at.x + q * (out + wide); h.axle.rotation.z = q * camber; } this.seat();
     if (fresh('tint', v('tint'))) { const t = TINT[v('tint')]; this.tint = t ? t[0] : this.def.fit ? 0.72 : 0.4; for (const g of this.glass) { g.color.set(t ? t[1] : this.def.fit ? 0x05080a : 0x0c1418); g.opacity = this.tint; } }
     this.lamp2 = hexOf('lamp', v('lamp')) ?? ''; if (fresh('lamp', v('lamp'))) for (const m of this.lights) { const b = (m.userData.lamp ??= { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(b.c); m.emissiveIntensity = b.i; if (this.lamp2) { m.emissive.set(this.lamp2); m.emissiveIntensity = m.map ? 0.75 : 0.32; } }
-    this.neonHex = hexOf('neon', v('neon')) ?? ''; if (fresh('neon', v('neon') ? '1' : '')) { this.dropNeon(); if (v('neon')) this.root.add((this.neon = neonGlow(this.def.half[0] * 2, this.def.half[1] * 2))); } this.glow();
+    this.neonHex = hexOf('neon', v('neon')) ?? ''; if (fresh('neon', v('neon') ? '1' : '')) { this.dropNeon(); if (v('neon')) this.root.add((this.neon = new Neon(this.def.half[0] * 2, this.def.half[1] * 2)).mesh); } this.glow();
     this.flame = hexOf('flame', v('flame')) ?? '#5aa6ff'; this.smoke = hexOf('smoke', v('smoke')) ?? '';
     this.stockParts(!!v('wing') || !!FULL[v('kit')], !!v('pipe') || v('kit') === 'ring'); this.custom = !!v('pipe'); this.tips = v('kit') === 'ring' && !v('pipe') ? TIPS3.flatMap(([x, y, z]): V[] => [[x, y, z], [-x, y, z]]) : tipsOf(id, v('pipe'));
     const body: Body = { id, parts: this.parts, hubs: ['fr', 'rr'].map((w) => { const h = this.hubs.find((q) => q.pivot.name === 'wheel_' + w)!; return { x: h.at.x, y: h.at.y, z: h.at.z, R: h.R }; }) };
@@ -152,6 +144,7 @@ export class CarView {
       if (c === 'hood' && (k === 'carbon' || colored)) this.parts.get('hood')?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'paint') { this.swapped.push([m, m.material as THREE.Material]); m.material = k === 'carbon' && !colored ? carbonMat() : skin; } });
       const inv = new THREE.Matrix4(); this.added.set(c, list.map((p) => { const m = new THREE.Mesh(p.geo, p.mat === 'skin' ? skin : p.mat === 'paint' ? this.paint[0] : skinMat(p.mat)), o = this.parts.get(p.part) ?? this.parts.get('body')!; inv.copy(this.home.get(o.name)!).invert(); m.applyMatrix4(inv); m.castShadow = m.receiveShadow = true; m.userData.tuned = true; o.add(m); return m; }));
     }
+    if (this.neon) catchNeon(this.root);
   }
   /** Прячет заводское крыло и трубы, если стоят другие. Цельный кусок модели отделяется один раз, потом только скрывается */
   private stockParts(wingOff: boolean, pipeOff: boolean) {
@@ -172,9 +165,9 @@ export class CarView {
     }; walk(o, this.home.get(part)!); return out;
   }
   private gloss(v: boolean) { const f = this.fin; for (const q of this.paint) { const p = q as THREE.MeshPhysicalMaterial; p.envMapIntensity = v ? 0.3 : f.env; p.roughness = v ? Math.max(0.6, f.rough) : f.rough; p.metalness = f.metal < 0 ? this.def.metal * 0.2 : v ? f.metal * 0.3 : f.metal; p.clearcoat = v ? Math.min(0.35, f.coat) : f.coat; p.clearcoatRoughness = f.cr; p.specularIntensity = f.metal > 0.3 ? 0.6 : 0.05; } }
-  private dropNeon() { this.neon?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.neon?.removeFromParent(); this.neon = null; }
+  private dropNeon() { this.neon?.dispose(); this.neon = null; }
   private own: THREE.BufferGeometry[] = []; // копии, сделанные только для этой машины
-  private glow() { if (!this.neon) return; const [r, g, b] = glowColor(this.neonHex), [a, t] = this.neon.userData.mats as THREE.MeshBasicMaterial[]; a.color.setRGB(r * 1.15, g * 1.15, b * 1.15); t.color.setRGB(r * 1.6 + 0.25, g * 1.6 + 0.25, b * 1.6 + 0.25); }
+  private glow() { if (this.neonHex === 'x') this.neon?.rainbow(); else if (this.neon) this.neon.color(...glowColor(this.neonHex)); }
   /** Стоп-сигналы */
   brake(on: boolean) { for (const m of this.tails) m.emissiveIntensity = on ? 1.6 : 0.12; }
   setColor(i: number) { this.paint.forEach((m) => { const c = m.color.set(bodyColor(this.def, i)); c.setRGB(c.r ** 1.45 * 0.42, c.g ** 1.45 * 0.42, c.b ** 1.45 * 0.42); }); } // глубокий цвет: блеск добавляет лак
@@ -234,7 +227,7 @@ export class CarView {
     return names;
   }
   update(dt: number, vel: THREE.Vector3) {
-    if (this.neonHex === 'x') this.glow();
+    if (this.neonHex === 'x') this.glow(); this.neon?.update(this.root);
     for (const p of this.debris) {
       p.life -= dt;
       if (p.hinge > 0) { // капот сначала подлетает на петлях, потом срывается
