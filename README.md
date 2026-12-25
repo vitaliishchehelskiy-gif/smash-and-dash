@@ -31,8 +31,20 @@ npm run dev
 - «Wide Body», All-Wide, CC BY 4.0, sketchfab.com/3d-models/8a8f31ffd28748f9bde769ac82cd882c
 - «AUDI RS7 Free | Low Poly», Black Snow, CC BY 4.0, sketchfab.com/3d-models/audi-rs7-free-low-poly-d54df8dbc0904a3980d0dd1a8095caf8
 - «Low Poly Audi R8», SharkyStudios, CC BY 4.0, sketchfab.com/3d-models/low-poly-audi-r8-21579cae38304f0985786cc4d7ca0516
+- Диски: «Alloy Wheel Rims (Free)», Imagigoo, CC BY 4.0, sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059
+- Диски: «Spoon SW388 (Low&High Poly)», Martin Trafas, CC BY 4.0, sketchfab.com/3d-models/spoon-sw388-lowhigh-poly-069b86d4b4a2492e92eb3349805479f9
+- Диски: «BBS LM», Lexyc16, CC BY 4.0, sketchfab.com/3d-models/bbs-lm-93fbcf56ebab4be99f00b8b1246b6010
+- Диски: «RAYS nismo LMGT1», dermaks, CC BY 4.0, sketchfab.com/3d-models/rays-nismo-lmgt1-6ed19c4728744e0b95246b5e125ea286
+- Диски: «[Free] Racing Car Wheel #01», Robert Prispilović, CC BY 4.0, sketchfab.com/3d-models/free-racing-car-wheel-01-1fb3d9967a514050aa20cf36d20cbba1
+- Диски: «ADVAN AVS Model 5», svzvx, CC BY 4.0, sketchfab.com/3d-models/advan-avs-model-5-bc3b7672b6764266a74ba7ccf3308741
+- Диски: «Sevenk Xeno Wheel», MrGlebister, CC BY 4.0, sketchfab.com/3d-models/sevenk-xeno-wheel-6314825ed17d4cfe853050b6be084464
+- Диски: «Rotiform KLU», jonver87, CC BY 4.0, sketchfab.com/3d-models/rotiform-klu-641a37e731194b3e8fdd18e6a9b1e6d9
 - «1986 (FL, LP)», KrStolorz (Krzysztof Stolorz), Sketchfab Standard, sketchfab.com/3d-models/e453bdae0ee1423ea79f1322db1c7459
 
 Текст CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
 Модель на условиях Sketchfab Standard можно использовать только в составе этой игры, распространять её отдельно нельзя.
+
+Тюнинг: разделы, товары и цены — `src/parts.ts`; спойлеры, капоты, обвес и выхлоп — `src/kit.ts` (детали строятся по замерам кузова, поэтому прилегают к любой машине); наклейки — `src/vinyl.ts`; отделка краски — `PAINTS` в `src/detail.ts`; посадка, тонировка и неон — `src/cars.ts`. Купленное подходит ко всем машинам, на езду не влияет.
+
+Диски готовятся командой `node tools/prep-rims.mjs <папка с исходными glb>`: что брать из каждого файла — `tools/rims-config.mjs`, названия и цены дисков — `RIMS` в `src/config.ts`, картинки магазина — `src/rims.webp` (порядок тот же, что в `RIMS`).

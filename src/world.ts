@@ -6,7 +6,7 @@ import type { Road } from './road.ts';
 import { facadeExtras, Life, paintGeo, props, sway } from './city.ts';
 
 const CH = 40, N = 11, ROWS = 11; // длина куска дороги, число кусков, рядов вершин в куске
-const HAZE = new THREE.Color(0xcfccc6);
+const HAZE = new THREE.Color(0xb7c3cf);
 export const SUN = new THREE.Vector3(0.25, 0.6, 0.76).normalize();
 
 const canvas = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = true) => {
@@ -119,6 +119,43 @@ function shops() {
   return { map, rough };
 }
 
+/** Добавки к материалам улицы: в глубине квартала темнее, стёкла отражают небо, асфальт в пятнах и лужах */
+const NOISE = `varying vec3 vW; float hs(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
+  float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }\n`;
+type Patch = [string, string][];
+const extend = <T extends THREE.Material>(m: T, key: string, frag: Patch): T => {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 wp = vec4(transformed, 1.);
+      #ifdef USE_INSTANCING
+        wp = instanceMatrix * wp;
+      #endif
+      vW = (modelMatrix * wp).xyz;`);
+    s.fragmentShader = NOISE + frag.reduce((f, [a, b]) => f.replace(`#include <${a}>`, `#include <${a}>\n${b}`), s.fragmentShader);
+  };
+  m.customProgramCacheKey = () => key; return m;
+};
+const CANYON = 'float cn = mix(.5, 1.08, smoothstep(0., 26., vW.y)); reflectedLight.indirectDiffuse *= cn;';
+/** Дом: у каждого окна свой наклон стекла, поэтому отражения в соседних окнах разные */
+const wallPatch: Patch = [
+  ['map_fragment', 'diffuseColor.rgb *= mix(.8, 1.1, ns(vec2(vW.x + vW.z, vW.y) * .16)) * mix(.8, 1., smoothstep(4., 11., vW.y));'],
+  ['roughnessmap_fragment', 'float gl = 1. - smoothstep(.12, .4, roughnessFactor);'],
+  ['normal_fragment_maps', 'vec2 id = floor(vMapUv * 4.) + floor(vW.xz * .02) * 7.; normal = normalize(normal + gl * vec3(hs(id) - .5, hs(id + 3.7) - .5, 0.) * .13);'],
+  ['lights_physical_fragment', 'material.specularColor = mix(material.specularColor, vec3(.3), gl); material.specularColorBlended = mix(material.specularColorBlended, vec3(.3), gl); material.diffuseContribution *= mix(1., .62, gl);'],
+  ['aomap_fragment', CANYON]];
+const roadPatch: Patch = [
+  ['map_fragment', `float m1 = ns(vW.xz * .11), m2 = ns(vW.xz * .55 + 9.), wet = smoothstep(.6, .72, m1 * .72 + m2 * .28 + ns(vW.xz * 2.3) * .06);
+    diffuseColor.rgb *= mix(.74, 1.12, m2 * .5 + ns(vW.xz * .045 + 4.) * .5) * mix(1., .5, wet);`],
+  ['roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor * mix(.82, 1.05, m2), .07, wet);'],
+  ['normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));'],
+  ['aomap_fragment', 'reflectedLight.indirectDiffuse *= .82;']];
+/** Для среднего качества: один узор вместо пяти */
+const roadLite: Patch = [
+  ['map_fragment', 'float m1 = ns(vW.xz * .13), wet = smoothstep(.66, .74, m1); diffuseColor.rgb *= mix(.78, 1.08, m1) * mix(1., .5, wet);'],
+  ['roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor, .09, wet);'],
+  ['normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));'], roadPatch[3]];
+const walkPatch: Patch = [['map_fragment', 'diffuseColor.rgb *= mix(.62, .98, ns(vW.xz * .21) * .6 + ns(vW.xz * 1.1) * .4);'], ['aomap_fragment', 'reflectedLight.indirectDiffuse *= .8;']];
+
 /** Небо рисуется один раз в текстуру: фон и отражения на кузове. */
 export function makeSky(renderer: THREE.WebGLRenderer) {
   const mat = new THREE.ShaderMaterial({
@@ -129,12 +166,12 @@ export function makeSky(renderer: THREE.WebGLRenderer) {
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
       void main(){ vec3 v=normalize(d); float y=max(v.y,0.);
-        vec3 c=mix(haze, vec3(.11,.29,.62), pow(smoothstep(0.,.8,y),.55));
-        vec2 p=v.xz/(y+.16)*1.25; float f=fbm(p+fbm(p*1.7)*.35), k=smoothstep(.47,.72,f)*smoothstep(.015,.16,y);
-        c=mix(c, mix(vec3(.66,.66,.76), vec3(1.12,1.,.86), smoothstep(.45,.85,f+.1+.25*max(dot(v,sun),0.))), k*.92);
+        vec3 c=mix(haze, vec3(.07,.21,.55), pow(smoothstep(0.,.75,y),.5));
+        vec2 p=v.xz/(y+.16)*1.25; float f=fbm(p+fbm(p*1.7)*.35), k=smoothstep(.56,.74,f)*smoothstep(.02,.2,y);
+        c=mix(c, mix(vec3(.6,.65,.76), vec3(1.3,1.2,1.08), smoothstep(.45,.85,f+.1+.25*max(dot(v,sun),0.))), k*.92);
         float s=max(dot(v,sun),0.); c+=vec3(1.,.78,.46)*(pow(s,900.)*9.+pow(s,60.)*.35+pow(s,7.)*.3);
-        if(city>.5 && v.y>=0.){ float a=atan(v.x,v.z)*5.5, id=floor(a), top=.16+.3*h(vec2(id,3.)); if(y<top){ vec2 w=vec2(fract(a)*7., y*46.); float win=step(.35,fract(w.x))*step(.45,fract(w.y)); c=mix(mix(vec3(.30,.22,.18),vec3(.30,.31,.35),h(vec2(id,9.))), vec3(.62,.66,.7), win*.55); } }
-        if(v.y<0.) c=mix(haze, vec3(.15,.15,.16), smoothstep(0.,-.12,v.y));
+        if(city>.5 && v.y>=0.){ float a=atan(v.x,v.z)*5.5, id=floor(a), top=(.1+.16*h(vec2(id,3.)))*mix(1.,3.1,smoothstep(.35,.8,abs(v.x))); if(y<top){ vec2 w=vec2(fract(a)*7., y*46.); float win=step(.35,fract(w.x))*step(.45,fract(w.y)); c=mix(mix(vec3(.30,.22,.18),vec3(.30,.31,.35),h(vec2(id,9.))), vec3(.5,.57,.64), win*.5)*mix(.32,.85,smoothstep(0.,.45,y)); } }
+        if(v.y<0.) c=mix(haze*mix(1.,.35,city), vec3(.11,.11,.12), smoothstep(0.,-.12,v.y));
         gl_FragColor=vec4(c,1.); }`,
   });
   const s = new THREE.Scene(), box = new THREE.Mesh(new THREE.SphereGeometry(5, 48, 24), mat); s.add(box);
@@ -159,12 +196,14 @@ export class World {
   private f = { x: 0, z: 0, h: 0, k: 0 };
   private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: THREE.Material; low: THREE.Material }[] = [];
   private dir = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
+  private ground: THREE.Material[] = []; private grounds: THREE.Material[][] = [];
   life: Life; seed = 1; count = N; private near = 6;
   /** 0 — без теней и рельефа, 1 — тени 1024, 2 — тени 2048 */
   quality(q: number) {
     this.count = q === 0 ? 8 : N; this.near = [3, 5, 6][q]; this.first = -99; this.hemi.intensity = q === 0 ? 1.9 : 0.85;
     this.sun.castShadow = q > 0; const m = q > 1 ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== m) { this.sun.shadow.mapSize.set(m, m); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     for (const w of this.swap) w.mesh.material = q > 1 ? w.std : w.low;
+    [this.ground[0], this.ground[1]] = this.grounds[q]; for (const c of this.chunks) c.mesh.material = this.ground;
   }
   /** Карта теней едет за машиной с шагом в тексель, чтобы края не дрожали */
   light(x: number, z: number, h: number) { // солнце держится почти за спиной и в поворотах, иначе дома закрывают всю улицу
@@ -177,14 +216,17 @@ export class World {
     scene.add(this.group);
     scene.fog = new THREE.Fog(HAZE, 90, 370);
     this.hemi = new THREE.HemisphereLight(0xbfd0ea, 0x6b6258, 0.85); scene.add(this.hemi);
-    const sun = (this.sun = new THREE.DirectionalLight(0xffdfb4, 4.8)); sun.position.copy(SUN); scene.add(sun, sun.target);
-    const sc = sun.shadow.camera; sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 190; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; sun.shadow.radius = 3;
+    const sun = (this.sun = new THREE.DirectionalLight(0xffdcae, 5.4)); sun.position.copy(SUN); scene.add(sun, sun.target);
+    const sc = sun.shadow.camera; sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 190; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; sun.shadow.radius = 2;
 
-    const mats = [
-      new THREE.MeshStandardMaterial({ map: roadTexture(), normalMap: asphaltN(), normalScale: new THREE.Vector2(0.22, 0.22), roughnessMap: asphaltR(), roughness: 0.92, metalness: 0, envMapIntensity: 0.75 }),
-      new THREE.MeshStandardMaterial({ map: walkTexture(), roughness: 0.88, metalness: 0, envMapIntensity: 0.7 }),
+    const road = { map: roadTexture(), normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.92, metalness: 0, envMapIntensity: 0.9 }, walk = { map: walkTexture(), roughness: 0.88, metalness: 0, envMapIntensity: 0.7 };
+    const mats: THREE.Material[] = (this.ground = [
+      extend(new THREE.MeshStandardMaterial(road), 'road', roadPatch),
+      extend(new THREE.MeshStandardMaterial(walk), 'walk', walkPatch),
       new THREE.MeshLambertMaterial({ map: grassTexture() }),
-    ];
+    ]);
+    const [r2, w2] = mats, r1 = extend(new THREE.MeshStandardMaterial(road), 'roadLite', roadLite), w1 = new THREE.MeshStandardMaterial({ ...walk, color: 0xd6d6d6 });
+    this.grounds = [[new THREE.MeshLambertMaterial({ map: road.map }), new THREE.MeshLambertMaterial({ map: walk.map, color: 0xd6d6d6 })], [r1, w1], [r2, w2]];
     for (let i = 0; i < N; i++) { const m = new THREE.Mesh(this.chunkGeo(), mats); m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); this.chunks.push({ mesh: m, idx: -999 }); }
 
     // Дома: 6 вариантов, у каждого стена, витрины и карниз
@@ -202,7 +244,7 @@ export class World {
         ].map((g) => paintGeo(g, new THREE.Color(trim).getHex())).concat(facadeExtras(w, h, dep, floors, brick, i));
       const maxN = N * 6;
       const add = (g: THREE.BufferGeometry, m: THREE.Material) => { const im = new THREE.InstancedMesh(g, m, maxN); im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind: 'b' + i, mesh: im }); return im; };
-      const map = facade(wall, trim, brick, i + 20), low = new THREE.MeshLambertMaterial({ map }), std = new THREE.MeshStandardMaterial({ map, ...relief[+brick], metalness: 0.05, envMapIntensity: 0.95 });
+      const map = facade(wall, trim, brick, i + 20), low = new THREE.MeshLambertMaterial({ map }), std = extend(new THREE.MeshStandardMaterial({ map, ...relief[+brick], metalness: 0, envMapIntensity: 1.05 }), 'wall', wallPatch);
       this.swap.push({ mesh: add(box, std), std, low }); this.swap.push({ mesh: add(base, shop), std: shop, low: shopLow }); add(mergeGeometries(trimG)!, new THREE.MeshLambertMaterial({ vertexColors: true }));
     });
     // Дерево, фонарь, знак поворота

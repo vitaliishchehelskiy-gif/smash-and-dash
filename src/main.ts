@@ -3,12 +3,13 @@ import './style.css';
 import { CARS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
 import { inYT, sdk } from './sdk.ts';
 import { setLang, t } from './i18n.ts';
+import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
 import { giveGift, newCar, parse, store, type Save } from './save.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import { Road, type Frame } from './road.ts';
 import { Sim, type Input, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
-import { carDef, CarView, loadModel, TrafficView } from './cars.ts';
+import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import { UI } from './ui.ts';
@@ -57,10 +58,23 @@ const sideOf = (x: number) => (x < innerWidth / 2 ? -1 : 1);
 canvas.addEventListener('pointerdown', (e) => { sound.unlock(); if (e.button === 0 && e.pointerType === 'mouse') { sides.set(e.pointerId, sideOf(e.clientX)); try { canvas.setPointerCapture(e.pointerId); } catch { /* указатель уже отпущен */ } } });
 canvas.addEventListener('pointermove', (e) => { if (sides.has(e.pointerId)) sides.set(e.pointerId, sideOf(e.clientX)); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(n, (e) => sides.delete(e.pointerId));
+// Гараж и тюнинг: машину крутят пальцем или мышью, щипок и колёсико приближают, двойной щелчок возвращает вид
+const spin = { yaw: 0, pitch: 0, zoom: 1, vy: 0, on: false, key: '' }, grips = new Map<number, [number, number]>();
+const unspin = () => { spin.yaw = spin.pitch = spin.vy = 0; spin.zoom = 1; spin.on = false; };
+const zoomBy = (k: number) => { spin.zoom = clamp(spin.zoom * k, 0.5, 1.5); spin.on = true; }, gap = () => { const [a, b] = [...grips.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+canvas.addEventListener('pointerdown', (e) => { if (mode !== 'garage' || dialog !== 'none' || e.button || grips.size > 1) return; (document.activeElement as HTMLElement | null)?.blur?.(); grips.set(e.pointerId, [e.clientX, e.clientY]); spin.vy = 0; });
+canvas.addEventListener('pointermove', (e) => {
+  const g = grips.get(e.pointerId); if (!g || mode !== 'garage') return; const two = grips.size > 1, was = two ? gap() : 0, k = 4.2 / Math.min(innerWidth, innerHeight) / grips.size, dx = (e.clientX - g[0]) * k, dy = (e.clientY - g[1]) * k; g[0] = e.clientX; g[1] = e.clientY;
+  spin.yaw -= dx; spin.pitch += dy; spin.vy = spin.vy * 0.6 - dx * 0.4; if (dx || dy) { spin.on = true; document.body.classList.add('spun'); } if (two) zoomBy(was / Math.max(20, gap()));
+});
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(n, (e) => { grips.delete(e.pointerId); });
+canvas.addEventListener('wheel', (e) => { if (mode === 'garage' && dialog === 'none') { e.preventDefault(); zoomBy(Math.exp(clamp(e.deltaY, -120, 120) * 0.0012)); } }, { passive: false });
+canvas.addEventListener('dblclick', () => { if (mode === 'garage') unspin(); });
 addEventListener('pointerdown', () => sound.unlock(), true);
 for (const n of ['contextmenu', 'gesturestart', 'selectstart']) document.addEventListener(n, (e) => e.preventDefault());
-document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.dlg')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.dlg,.scroll')) e.preventDefault(); }, { passive: false });
 addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement) { if (e.code === 'Escape' || e.code === 'Enter') e.target.blur(); return; } // печатают номер
   if (e.code === 'Escape') { if (!e.repeat) escape(); return; } // без preventDefault: Esc нужен YouTube
   if (/^(Arrow|Space)/.test(e.code) && mode === 'run') e.preventDefault();
   sound.unlock(); keys.add(e.code); if (fine.matches && !e.repeat && /^(Key[WASD]|Arrow|Space|Shift)/.test(e.code)) layout(false);
@@ -68,7 +82,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') nitroTap = true;
   if (e.code === 'KeyC' && mode === 'run') void action('cam');
   if (e.code === 'KeyP') { if (mode === 'run') pause(); else if (mode === 'pause' && dialog === 'none') action('resume'); }
-  if (mode === 'garage' && dialog === 'none') { if (e.code === 'ArrowLeft') action('prev'); if (e.code === 'ArrowRight') action('next'); }
+  if (mode === 'garage' && dialog === 'none' && tune === null) { if (e.code === 'ArrowLeft') action('prev'); if (e.code === 'ArrowRight') action('next'); }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', resetInput);
@@ -84,10 +98,25 @@ function readInput(): Input {
 
 /* ---------- экраны ---------- */
 async function setCar(id: string) {
-  const src = await loadModel(id), color = save.owned[id]?.color ?? 0;
+  const src = await loadModel(id), own = save.owned[id] ?? newCar(), rim = own.tune.t.rim ? await loadRim(own.tune.t.rim).catch(() => null) : null;
   if (view?.def.id !== id) { view?.dispose(); view = new CarView(carDef(id), src, scene); }
-  view.repair(); view.setColor(color);
+  view.repair(); view.tune(own.tune, own.color, rim);
 }
+/** Тюнинг: null — закрыт, '' — список разделов, иначе открытый раздел; tryId — что сейчас примеряют */
+let tune: Cat | '' | null = null, tryId = '';
+const mine = () => save.owned[CARS[gIndex].id];
+const has = (c: Cat, id: string) => !id || save.parts.includes(c + ':' + id);
+/** Ставит товар на машину: купленный остаётся, остальное только примеряется */
+async function fitItem(id: string) {
+  const car = CARS[gIndex].id, own = mine(), c = tune; if (!own || !c) return; tryId = id; const s = { ...own.tune, t: { ...own.tune.t, [c]: id } };
+  if (has(c, id)) { if (id) own.tune.t[c] = id; else delete own.tune.t[c]; store(save); } ui.tab(car, save, c, id);
+  let rim = view.rim; if (c === 'rim') { rim = null; if (id) try { rim = await loadRim(id); } catch { sdk.warn(); ui.toast('rimFail'); return; } }
+  if (tune === c && tryId === id && mode === 'garage' && view.def.id === car) view.tune(s, own.color, rim);
+}
+async function openTab(c: Cat) { await toMenu(); tune = c; const id = mine().tune.t[c] ?? ''; if (c === 'plate') { ui.plate(save, view.def.id, setPlate); return; } await fitItem(id); }
+/** Возврат к списку разделов: непокупленная примерка снимается */
+async function toMenu() { tune = ''; tryId = ''; fx.clear(); await setCar(CARS[gIndex].id); ui.tuning(CARS[gIndex].id, save); }
+function setPlate(text: string) { const o = mine(); if (!o || tune !== 'plate') return; o.tune.plate = cleanPlate(text).trim(); store(save); view.tune(o.tune, o.color, view.rim); }
 function startRun() {
   const seed = (Math.random() * 1e9) | 0, road = new Road(makeRng(seed));
   sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0);
@@ -105,7 +134,7 @@ function settle() {
 }
 function finish() { mode = 'result'; resetInput(); settle(); showResult(); }
 const showResult = () => ui.result({ score: sim.score, best: Math.max(recordBefore, save.best), record: Math.floor(sim.score) > recordBefore, coins: banked + bonus, passes: sim.nearCount, top: sim.maxSpeed * 3.6, canContinue: !revived, canDouble: !bonus });
-async function toGarage() { mode = 'garage'; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); gIndex = CARS.findIndex((c) => c.id === save.car); await showCar(0); }
+async function toGarage() { mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); gIndex = CARS.findIndex((c) => c.id === save.car); await showCar(0); }
 let carReq = 0;
 async function showCar(step: number) {
   gIndex = (gIndex + step + CARS.length) % CARS.length; const id = CARS[gIndex].id, req = ++carReq;
@@ -131,9 +160,16 @@ async function action(a: string) {
       case 'double': await ad('double-coins', () => { bonus = banked; save.coins += bonus; store(save); sound.buy(); showResult(); }); break;
       case 'prev': await showCar(-1); break;
       case 'next': await showCar(1); break;
-      case 'color': { const id = CARS[gIndex].id; view.setColor(+v); if (save.owned[id]) { save.owned[id].color = +v; store(save); ui.garage(gIndex, save); } break; }
+      case 'color': { const id = CARS[gIndex].id, o = save.owned[id]; if (!o) { view.setColor(+v); break; } o.color = +v; store(save); if (tune !== null) await fitItem(tryId); else { view.tune(o.tune, o.color, view.rim); ui.garage(gIndex, save); } break; }
       case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save); break; }
       case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save); break; }
+      case 'tune': if (mine()) await toMenu(); break;
+      case 'tab': if (tune === '' && CATS.some((c) => c.id === v)) await openTab(v as Cat); break;
+      case 'item': if (tune) await fitItem(v ?? ''); break;
+      case 'itemcolor': { const o = mine(); if (!tune || !o) break; o.tune.c[tune] = +v; store(save); await fitItem(tryId); break; }
+      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); await fitItem(r.id); break; }
+      case 'platereset': setPlate(''); ui.plate(save, view.def.id, setPlate); break;
+      case 'tuneback': if (tune) await toMenu(); else { tune = null; ui.garage(gIndex, save); } break;
       case 'settings': settingsFrom = mode; dialog = 'settings'; ui.settings(save); break;
       case 'credits': dialog = 'credits'; ui.credits(); break;
       case 'back': back(); break;
@@ -146,13 +182,13 @@ async function action(a: string) {
   } catch (e) { console.error(e); sdk.error(); } finally { adBusy = false; }
 }
 function back() { if (dialog === 'credits') { dialog = 'settings'; ui.settings(save); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(); else ui.close(); } }
-function escape() { if (dialog !== 'none') back(); else if (mode === 'pause') void action('resume'); }
+function escape() { if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
 function applyQuality() {
   const q = save.quality;
   renderer.setPixelRatio(Math.min(devicePixelRatio, [0.85, 1.15, 1.5][q]));
-  scene.environment = q === 0 ? null : env; renderer.shadowMap.enabled = q > 0; world.quality(q);
+  scene.environment = q === 0 ? null : env; renderer.shadowMap.enabled = q > 0; world.quality(q); traffic.quality(q);
   scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
   if (q === 2 && !post) post = new Post(renderer, scene, camera);
   (scene.fog as THREE.Fog).far = q === 0 ? 255 : 370;
@@ -186,6 +222,7 @@ function drawCracks() {
 const garageRoad = new Road(makeRng(4));
 const F: Frame = { x: 0, z: 0, h: 0, k: 0 }, F2: Frame = { x: 0, z: 0, h: 0, k: 0 }, vel = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qRoot = new THREE.Quaternion(), qCam = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), right = new THREE.Vector3();
 let camYaw = 0, camSide = 0, fov = 70, shake = 0, stand = 0, acc = 0, last = 0, pitch = 0, roll = 0, bump = 0, smokeT = 0;
+let gasWas = 0, popT = 0;
 let hintT = 0, hintK: string | null = null;
 const steerView = { v: 0 };
 // Подвеска: кузов — груз на пружинах, поэтому кренится с запаздыванием и раскачивается
@@ -194,6 +231,13 @@ let chaseReady = false, chaseYaw = 0, chaseDist = 6, chaseD = 0;
 
 /** Ставит модель на дорогу; heading — курс относительно оси */
 function place(o: THREE.Object3D, s: number, d: number, yaw: number) { const f = world && sim.road.at(s, F2); o.position.set(f.x + Math.cos(f.h) * d, 0, f.z + Math.sin(f.h) * d); o.rotation.set(0, Math.PI - f.h - yaw, 0); }
+
+/** Огонь из труб: конус от яркого ядра к цветному хвосту */
+function jets(hex: string, k: number) {
+  const [r, g, b] = glowColor(hex), side = view.tips[0]?.[2] > -1.5;
+  for (const [x, y, z] of view.tips) for (let i = 0; i < 12; i++) { const l = i * 0.07 * k, w = i / 11; v1.set(x + (side ? Math.sign(x) * (0.06 + l * 0.6) : 0), y + view.drop, z - 0.05 - l * (side ? 0.8 : 1)).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: (0.3 - w * 0.13) * (0.75 + Math.random() * 0.5) * (0.5 + k * 0.5), r: lerp(r, 1, (1 - w) * 0.45), g: lerp(g, 1, (1 - w) * 0.45), b: lerp(b, 1, (1 - w) * 0.45), a: 0.62 - w * 0.4 }); }
+}
+function headGlow(a: number) { const L = view.front, [r, g, b] = view.lamp2 ? glowColor(view.lamp2) : [1, 0.95, 0.8]; for (const s of [-1, 1]) { v1.set(s * (L?.x ?? 0.62), (L?.y ?? 0.62) + view.drop, L?.z ?? view.def.half[1]).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: view.lamp2 ? 0.8 : 0.6, r, g, b, a: view.lamp2 ? a * 1.5 : a }); } }
 
 function events() {
   for (const e of sim.ev) switch (e.t) {
@@ -241,27 +285,31 @@ function drawRun(dt: number, active: boolean) {
   susp.rv += ((clamp(-sim.latAcc * 0.0082, -0.1, 0.1) - roll) * 80 - susp.rv * 7) * st; roll += susp.rv * st;
   bump += dt * sim.v; const road = Math.sin(bump * 0.9) * 0.5 + Math.sin(bump * 2.3) * 0.3 + Math.sin(bump * 0.21) * 0.6;
   susp.yv += ((road * 0.009 - susp.y) * 160 - susp.yv * 11) * st; susp.y += susp.yv * st;
-  view.chassis.rotation.set(pitch * inside, 0, roll * inside); view.chassis.position.y = susp.y;
+  view.chassis.rotation.set(pitch * inside, 0, roll * inside); view.chassis.position.y = susp.y + view.drop;
   view.root.updateMatrixWorld(true);
   const h = f.h + sim.course; vel.set(Math.sin(h) * sim.v, 0, -Math.cos(h) * sim.v); right.set(Math.cos(h + slip), 0, Math.sin(h + slip));
   view.update(active ? dt : 0, vel);
   // Дым и следы
   const sliding = !sim.dead && sim.rearSlide > 0.12; smokeT += active ? dt : 0;
-  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 5; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1)); }
+  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 5; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
   if (sim.stage >= 3 && smokeT > 0.03) { v1.set((Math.random() - 0.5) * 0.7, 0.85, def.half[1] * 0.62).applyMatrix4(view.root.matrixWorld); fx.smoke(v1, v2.copy(vel).multiplyScalar(0.8), true, save.cam === 1 ? 0.32 : 0.5); if (Math.random() < 0.12) fx.sparks(v1, vel, 3); }
   if (smokeT > 0.03) smokeT = 0;
   // Трафик и свечение огней
   fx.glows.length = 0;
   traffic.sync(sim.traffic, (o: Traffic, v) => {
     place(v.root, o.s + o.v * ah, o.d, o.yaw); if (active) for (const w of v.wheels) w.rotation.x += (o.v * dt) / 0.32;
-    if (save.quality > 0 && o.s > sim.s - 8 && o.s < sim.s + 220) { const b = o.lit; v.root.updateMatrixWorld(); for (const x of [-0.7, 0.7]) { v1.set(x, o.def.h * 0.52, -o.def.half[1] - 0.04).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: b ? 1.5 : 0.7, r: 1, g: 0.1, b: 0.05, a: b ? 1 : 0.5 }); } }
+    if (save.quality > 0 && o.s > sim.s - 8 && o.s < sim.s + 220) { const b = o.lit; v.root.updateMatrixWorld(); for (const x of [-1, 1]) { const L = v.lamp; v1.set(x * (L?.x ?? 0.7), L?.y ?? o.def.h * 0.52, (L?.z ?? -o.def.half[1]) - 0.03).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: b ? 0.95 : 0.4, r: 1, g: 0.09, b: 0.04, a: b ? 0.85 : 0.3 }); } }
   });
-  if (save.quality > 0 && save.cam === 3) for (const x of [-0.62, 0.62]) { v1.set(x, 0.62, def.half[1]).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.1, r: 1, g: 0.95, b: 0.8, a: 0.7 }); }
+  if (save.quality > 0 && save.cam === 3) headGlow(0.4);
 
   // Камера
-  shake = Math.max(0, shake - dt * 1.9); const sh = save.shake ? shake * shake : 0;
-  if (save.quality > 0 && save.cam === 3) for (const x of [-0.6, 0.6]) { const b = sim.brake > 0; v1.set(x, 0.68, -def.half[1] - 0.03).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: b ? 1.1 : 0.55, r: 1, g: 0.1, b: 0.05, a: b ? 0.9 : 0.45 }); }
-  if (sim.nitroT > 0 && save.cam === 3) for (const x of [-0.45, 0.45]) for (let i = 0; i < 3; i++) { v1.set(x, 0.3, -def.half[1] - 0.15 - i * 0.28).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: (0.75 - i * 0.18) * (0.8 + Math.random() * 0.4), r: 0.35, g: 0.65, b: 1, a: 1 }); }
+  view.brake(sim.brake > 0); shake = Math.max(0, shake - dt * 1.9); const sh = save.shake ? shake * shake : 0;
+  if (save.quality > 0 && save.cam === 3) for (const x of [-1, 1]) { const b = sim.brake > 0, L = view.lamp; v1.set(x * (L?.x ?? 0.6), L?.y ?? 0.68, (L?.z ?? -def.half[1]) - 0.03).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: b ? 0.9 : 0.4, r: 1, g: 0.09, b: 0.04, a: b ? 0.8 : 0.25 }); }
+  if (save.cam === 3) {
+    if (sim.nitroT > 0) jets(view.flame, 1);
+    // Отстрел: с тюнингованным выхлопом при сбросе газа из труб вырывается огонь
+    if (gasWas > 0.5 && sim.gas < 0.1 && sim.v > 14 && view.custom && sim.rpm > 330) popT = 0.32; gasWas = sim.gas; if (popT > 0) { popT -= dt; if (Math.random() < 0.6) jets('#ff8a2a', 0.55); }
+  }
   document.body.classList.toggle('cabin', save.cam === 1 && !!def.cabin);
   if (save.cam === 3) { chase(dt, f.h, slip, sh, D); return; }
   view.setInside(true); view.drive({ kmh: sim.v * 3.6, rpm: sim.rpm, gear: gearName(), nitro: sim.nitroT > 0 ? sim.nitroT / sim.nitroDur : sim.nitro, nitroOn: sim.nitroT > 0, damage: 1 - sim.durability / 100, brake: sim.brake > 0.05, hand: sim.veh.hand > 0 || sim.drifting, steer: steerView.v }, dt);
@@ -290,11 +338,26 @@ function chase(dt: number, h: number, slip: number, sh: number, d: number) {
   camera.lookAt(p.x + lx + sx * 5, lerp(0.95, 0.7, portrait) + Math.sin(n * 0.07) * 0.06 * sh, p.z + lz + sz * 5); camera.up.set(0, 1, 0);
   const want = lerp(58, 72, portrait) + sp * 8 + nit * 11; fov += (want - fov) * Math.min(1, dt * 5); camera.fov = fov; camera.updateProjectionMatrix();
 }
+/** Откуда и куда смотрит камера в разделах тюнинга, в осях машины; третье — сдвиг цели в портрете */
+const SHOT: Record<string, [number[], number[], number]> = { wheel: [[-3.6, 0.8, 1.9], [-0.5, 0.42, 0.55], 1.7], side: [[-4.7, 0.75, 1.9], [0, 0.55, 0.15], 1], whole: [[-4.2, 1.7, 3.6], [0, 0.55, 0.1], 1], front: [[-2.5, 1.25, 4.9], [0, 0.6, 1.2], 1], rear: [[-2.5, 1.15, -4.9], [0, 0.6, -1.2], 1] };
 let orbit = 0.7;
+/** Поворот от руки поверх вида раздела: цель плавно уходит к центру машины, камера не заходит в кузов и под дорогу */
+function turnCar(dt: number, at: THREE.Vector3) {
+  if (!grips.size) { spin.yaw += spin.vy; spin.vy *= Math.exp(-dt * 5); if (Math.abs(spin.vy) < 1e-4) spin.vy = 0; } if (!spin.on) return;
+  const o = view.root.position, d = v1.copy(camera.position).sub(at), r = d.length(), a0 = Math.atan2(d.x, d.z), e0 = Math.asin(clamp(d.y / r, -1, 1)), a = a0 + spin.yaw, e = clamp(e0 + spin.pitch, 0.03, 1.35); spin.pitch = e - e0;
+  const k = Math.min(1, (1 - Math.cos(spin.yaw)) * 1.5), c = Math.cos(e); at.x += (o.x - at.x) * k; at.z += (o.z - at.z) * k; const h = view.def.half, near = c / Math.hypot(Math.sin(a) / h[0], Math.cos(a) / h[1]) + 0.9 + Math.hypot(at.x - o.x, at.z - o.z);
+  const R = Math.max(Math.min(r * spin.zoom, Math.max(r, 9)), near, 2.3); camera.position.set(at.x + Math.sin(a) * c * R, Math.max(0.3, at.y + Math.sin(e) * R), at.z + Math.cos(a) * c * R); camera.lookAt(at);
+}
 function drawGarage(dt: number) {
-  orbit += dt * 0.12; world.update(60); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
-  view.root.position.set(f.x, 0, f.z); view.root.rotation.set(0, Math.PI, 0); view.chassis.rotation.set(0, 0, 0); view.chassis.position.y = 0; view.setInside(false); view.setSteer(0.7, 0.3); view.update(dt, vel.set(0, 0, 0)); fx.glows.length = 0;
-  const p = camera.aspect < 1, a = Math.PI + Math.sin(orbit) * 0.75, r = p ? 8.6 : 6.4; camera.position.set(f.x + Math.sin(a) * r, 1.75, f.z + Math.cos(a) * r); camera.fov = p ? 50 : 42; camera.lookAt(f.x, 0.6, f.z); camera.updateProjectionMatrix();
+  const key = tune ? cat(tune).view : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on) orbit += dt * 0.12; world.update(60); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
+  view.root.position.set(f.x, 0, f.z); view.root.rotation.set(0, Math.PI, 0); view.chassis.rotation.set(0, 0, 0); view.chassis.position.y = view.drop; view.setInside(false); view.setSteer(0.7, 0.3); view.brake(false); view.update(dt, vel.set(0, 0, 0)); fx.glows.length = 0;
+  const p = camera.aspect < 1, a = Math.PI + Math.sin(orbit) * 0.75, r = p ? 8.6 : 6.4; camera.position.set(f.x + Math.sin(a) * r, 1.75, f.z + Math.cos(a) * r); camera.fov = p ? 50 : 42; camera.lookAt(f.x, 0.6, f.z); camera.updateProjectionMatrix(); if (!tune) turnCar(dt, v2.set(f.x, 0.6, f.z));
+  if (tune) { // камера показывает то, что меняют
+    const [from, to, z] = SHOT[cat(tune).view], s = Math.sin(orbit * 2) * 0.35, k = p ? 1.5 : 1; view.root.updateMatrixWorld(true); v2.set(to[0], to[1], to[2] * (p ? z : 1)); v1.set(from[0], from[1], from[2] + s).sub(v2).multiplyScalar(k).add(v2); if (tune === 'wing' || tune === 'hood') v1.y += 0.55; v1.applyMatrix4(view.root.matrixWorld); v2.applyMatrix4(view.root.matrixWorld);
+    view.setSteer(0, cat(tune).view === 'wheel' ? -0.3 : 0); camera.position.copy(v1); camera.fov = p ? 46 : 38; camera.lookAt(v2); camera.updateProjectionMatrix(); turnCar(dt, v2);
+    if (tune === 'lamp') headGlow(0.5); if (tune === 'flame') jets(view.flame, 1); if (tune === 'pipe' && tryId) { popT = popT < -1.6 ? 0.35 : popT - dt; if (popT > 0 && Math.random() < 0.6) jets('#ff8a2a', 0.55); }
+    if (tune === 'smoke') { view.roll(0, dt * 14); smokeT += dt; if (smokeT > 0.09) { smokeT = 0; for (const x of [-0.75, 0.75]) { v1.set(x, 0.1, -view.def.axles[1]).applyMatrix4(view.root.matrixWorld); fx.tyre(v1, v2.set(0, 0, 1.6), 0.35, view.smoke ? glowColor(view.smoke) : undefined); } } }
+  }
   camera.projectionMatrix.elements[8] = p ? 0 : -0.26; camera.projectionMatrix.elements[9] = p ? 0.28 : 0.02; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
 
@@ -324,7 +387,7 @@ function tick(now: number, draw: boolean) {
   }
   const active = mode === 'run', dt = active ? real : 0;
   if (mode === 'garage') drawGarage(real); else if (mode !== 'load') drawRun(active ? real : 0, active);
-  fx.update(dt, active ? clamp((sim.nitroT > 0 ? 1 : 0) + clamp((sim.v - 48) / 60, 0, 0.3), 0, 1) : 0, sim.v, save.quality > 0);
+  fx.update(mode === 'garage' ? real : dt, active ? clamp((sim.nitroT > 0 ? 1 : 0) + clamp((sim.v - 48) / 60, 0, 0.3), 0, 1) : 0, sim.v, save.quality > 0);
   sound.drive(active, sim.rpm, sim.gas, Math.abs(sim.v) * 3.6, Math.min(1, Math.max(sim.rearSlide * 0.9, sim.frontSlide)), sim.nitroT > 0 ? 1 : 0);
   if (draw) { if (save.cam === 1 && mode !== 'garage' && view.cabin) view.cabin.reflect(renderer, scene, view.root, save.quality > 0);
     if (save.quality === 2 && post) post.render(real, mode === 'run' ? clamp((sim.v - 40) / 70, 0, 0.35) + (sim.nitroT > 0 ? 0.65 : 0) : 0); else renderer.render(scene, camera); }

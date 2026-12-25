@@ -16,7 +16,7 @@ for (const f of files) {
     if (/\.html$/.test(f) && s.indexOf('game_api/v1') > s.indexOf('type="module"')) bad.push('SDK подключён после кода игры');
   }
 }
-const start = files.filter((f) => !/car[2-5]\.glb|hatchback|wagon|suv/.test(f)).reduce((a, f) => a + fs.statSync(f).size, 0);
+const start = files.filter((f) => !/car[2-5]\.glb|[\\/]rims[\\/]|hatchback|wagon|suv/.test(f)).reduce((a, f) => a + fs.statSync(f).size, 0);
 if (total > 15 * MB) bad.push('сборка больше 15 МБ'); if (start > 8 * MB) bad.push('старт больше 8 МБ');
 warn.forEach((w) => console.log('  !', w));
 console.log(`Файлов ${files.length}, всего ${(total / MB).toFixed(2)} МБ, до старта ${(start / MB).toFixed(2)} МБ`);
