@@ -156,7 +156,7 @@ test('газ держит угол, сброс газа и отпущенный 
 });
 test('боком машина не проходит сквозь отбойник ни носом, ни хвостом', () => {
   for (const car of CARS) for (const v of [16, 28, 50]) for (const e of [1, -1]) { const s = free(car, v, 3 * e), [hw, hl] = car.half; go(s, { brake: 1 }, 9);
-    for (let i = 0; i < 200; i++) { go(s, { steer: i < 120 ? e : -e }, 1); const w = hw * Math.cos(s.yaw) + hl * Math.sin(Math.abs(s.yaw)); assert.ok(Math.abs(s.d) + w < T.edge + hw + 0.3, `${car.id} ${v}: ${Math.abs(s.d) + w}`); } }
+    for (let i = 0; i < 200; i++) { go(s, { steer: i < 120 ? e : -e }, 1); const w = hw * Math.cos(s.yaw) + hl * Math.sin(Math.abs(s.yaw)); assert.ok(Math.abs(s.d) + w < T.edge + hw + 0.1, `${car.id} ${v}: ${Math.abs(s.d) + w}`); } }
 });
 test('в повороте занос держится долго и машина остаётся на дороге', () => {
   for (const car of CARS) for (const v of [22, 32]) {

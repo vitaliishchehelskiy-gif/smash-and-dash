@@ -39,7 +39,7 @@ export class Vehicle {
   }
   get top() { return T.topSpeed * this.car.speed; }
   /** Докуда может дойти центр машины: боком она шире, и нос с хвостом не должны пройти сквозь отбойник */
-  edge(yaw: number) { const [hw, hl] = this.car.half, a = Math.min(Math.abs(yaw), 1.4); return T.edge - Math.max(0, hl * Math.sin(a) - hw * (1 - Math.cos(a)) - 0.25); }
+  edge(yaw: number) { const [hw, hl] = this.car.half, a = Math.min(Math.abs(yaw), 1.4); return T.edge - Math.max(0, hl * Math.sin(a) - hw * (1 - Math.cos(a)) - 0.05); }
   /** Скорость машины на отсечке в этой передаче */
   private limit(g: number) { return T.gears[g - 1] * this.top; }
 
