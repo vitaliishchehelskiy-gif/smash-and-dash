@@ -28,3 +28,6 @@ test('тюнинг: «Ле-Ман» только для Кометы, накле
   const k = CATS.find((c) => c.id === 'kit'), a = k.items.find((i) => i.id === 'lemans'); assert.deepEqual(a.not, ['car1', 'car2', 'car3', 'car4']); assert.deepEqual([...a.skins].sort(), k.colors.map((_, i) => i));
   assert.deepEqual(CATS.find((c) => c.id === 'vinyl').items.find((i) => i.id === 'shards').not, ['car1', 'car2', 'car3', 'car4']);
 });
+test('тюнинг: «Дайтона» только для Громилы', () => {
+  const k = CATS.find((c) => c.id === 'kit'), a = k.items.find((i) => i.id === 'daytona'); assert.deepEqual(a.not, ['car2', 'car3', 'car4', 'car5']); assert.deepEqual([...a.skins].sort(), k.colors.map((_, i) => i));
+});
