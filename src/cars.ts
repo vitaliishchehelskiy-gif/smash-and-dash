@@ -7,10 +7,11 @@ import { Cabin5 } from './interior5.ts';
 import { Cabin30 } from './interior30.ts';
 import { bodyColor, cat, hexOf, PLATES, type Cat, type Setup, type Item } from './parts.ts';
 import { kit1 } from './kit1.ts';
+import { kit3, TIPS3 } from './kit3.ts';
 import { kit2 } from './kit2.ts';
 import { kit4 } from './kit4.ts';
 import { kit5 } from './kit5.ts';
-import { hood, kit, pipe, tipsOf, wing, type Body, type Piece, type Skin } from './kit.ts';
+import { hood, kit, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
 import { CARS, TRAFFIC, type CarDef } from './config.ts';
@@ -31,8 +32,9 @@ const SKINS: Partial<Record<Skin, THREE.Material>> = {}, pieces = new Map<string
 /** Материалы накладных деталей, общие для всех машин */
 const skinMat = (k: Skin): THREE.Material => (SKINS[k] ??= k === 'carbon' ? carbonMat(true) : k === 'mesh' ? netMat() : k === 'chrome' ? new THREE.MeshStandardMaterial({ color: 0xb8babd, metalness: 1, roughness: 0.14, side: THREE.DoubleSide }) : k === 'steel' ? new THREE.MeshStandardMaterial({ color: 0x8a8d92, metalness: 1, roughness: 0.3 }) : k === 'titan' ? new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.2, side: THREE.DoubleSide }) : k === 'belt' ? new THREE.MeshStandardMaterial({ color: 0xa01414, roughness: 0.5, metalness: 0.3, side: THREE.DoubleSide }) : k === 'satin' ? new THREE.MeshPhysicalMaterial({ color: 0x050506, roughness: 0.55, clearcoat: 0.5, clearcoatRoughness: 0.28, specularIntensity: 0.4, envMapIntensity: 0.55, side: THREE.DoubleSide }) : k === 'skin' ? new THREE.MeshPhysicalMaterial({ color: 0x060607, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.55, metalness: 0.2, side: THREE.DoubleSide }));
 /** Обвесы одной машины: сборка со спойлером или без и детали, которые перекрашиваются: в отделку обвеса или в цвет кузова */
-const FULL: Record<string, { make: (b: Body, spoiler: boolean, blower: boolean) => Piece[]; trims: [part: string, mat: RegExp, paint?: boolean][] }> = {
+const FULL: Record<string, { make: (b: Body, spoiler: boolean, blower: boolean, pipes: boolean) => Piece[]; trims: [part: string, mat: RegExp, paint?: boolean][] }> = {
   daytona: { make: kit1, trims: [] },
+  ring: { make: kit3, trims: [['body', /^m5$/], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
   auto: { make: kit4, trims: [['bumper_rear', /^m[45]$/], ['bumper_front', /^m[368]$/], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
   drift: { make: kit2, trims: [['bumper_front', /^m1$/, true], ['bumper_rear', /^m1$/, true], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
   lemans: { make: kit5, trims: [['top', /^m6$/], ['mirror_l', /^m1$/], ['mirror_r', /^m1$/]] },
@@ -118,18 +120,18 @@ export class CarView {
     if (fresh('vinyl', v('vinyl') + n('vinyl') + (v('vinyl') === 'number' ? num : ''))) { const t = v('vinyl') ? vinyl(this.def, v('vinyl'), cat('vinyl').colors![n('vinyl')], num) : null; for (const m of this.paint) { const u = m.userData.fx as PaintFx; u.uVin.value?.dispose(); u.uVin.value = t; u.uOn.value = t ? 1 : 0; u.uHalf.value = this.def.half[1]; } }
     if (this.rim !== rim || fresh('rim', String(n('rim')))) { this.keys.rim = String(n('rim')); this.rim = rim; this.setRims(rim, n('rim')); this.keys.cal = '?'; }
     if (fresh('cal', v('cal'))) paintCal(this.hubs, hexOf('cal', v('cal')) ?? null);
-    const [drop, out, camber] = STANCE[v('stance')], wide = { wide: 0.045, drift: 0.065, daytona: 0.04 }[v('kit')] ?? 0; this.drop = drop;
+    const [drop, out, camber] = STANCE[v('stance')], wide = { wide: 0.045, drift: 0.065, daytona: 0.04, ring: 0.06 }[v('kit')] ?? 0; this.drop = drop;
     for (const h of this.hubs) { const q = h.left ? 1 : -1; h.axle.position.set(h.at.x + q * (out + wide), h.at.y + Math.sin(camber) * h.w * 0.28, h.at.z); h.axle.rotation.z = q * camber; }
     if (fresh('tint', v('tint'))) { const t = TINT[v('tint')]; this.tint = t ? t[0] : this.def.fit ? 0.72 : 0.4; for (const g of this.glass) { g.color.set(t ? t[1] : this.def.fit ? 0x05080a : 0x0c1418); g.opacity = this.tint; } }
     this.lamp2 = hexOf('lamp', v('lamp')) ?? ''; if (fresh('lamp', v('lamp'))) for (const m of this.lights) { const b = (m.userData.lamp ??= { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(b.c); m.emissiveIntensity = b.i; if (this.lamp2) { m.emissive.set(this.lamp2); m.emissiveIntensity = m.map ? 0.75 : 0.32; } }
     this.neonHex = hexOf('neon', v('neon')) ?? ''; if (fresh('neon', v('neon') ? '1' : '')) { this.dropNeon(); if (v('neon')) this.root.add((this.neon = neonGlow(this.def.half[0] * 2, this.def.half[1] * 2))); } this.glow();
     this.flame = hexOf('flame', v('flame')) ?? '#5aa6ff'; this.smoke = hexOf('smoke', v('smoke')) ?? '';
-    this.stockParts(!!v('wing') || !!FULL[v('kit')], !!v('pipe')); this.custom = !!v('pipe'); this.tips = tipsOf(id, v('pipe'));
+    this.stockParts(!!v('wing') || !!FULL[v('kit')], !!v('pipe') || v('kit') === 'ring'); this.custom = !!v('pipe'); this.tips = v('kit') === 'ring' && !v('pipe') ? TIPS3.flatMap(([x, y, z]): V[] => [[x, y, z], [-x, y, z]]) : tipsOf(id, v('pipe'));
     const body: Body = { id, parts: this.parts, hubs: ['fr', 'rr'].map((w) => { const h = this.hubs.find((q) => q.pivot.name === 'wheel_' + w)!; return { x: h.at.x, y: h.at.y, z: h.at.z, R: h.R }; }) };
     for (const [c, make] of [['wing', wing], ['hood', hood], ['kit', kit], ['pipe', pipe]] as const) {
-      const k = v(c), item = cat(c).items.find((i) => i.id === k), colored = c === 'pipe' ? 0 : item?.skins?.[n(c)] ?? n(c), full = c === 'kit' ? FULL[k] : undefined, float = !!full && !v('wing'), engine = !!full && !v('hood'); if (!fresh(c, k + colored + float + engine)) continue; // если спойлер или капот куплен отдельно, такая же деталь обвеса не ставится
+      const k = v(c), item = cat(c).items.find((i) => i.id === k), colored = c === 'pipe' ? 0 : item?.skins?.[n(c)] ?? n(c), full = c === 'kit' ? FULL[k] : undefined, float = !!full && !v('wing'), engine = !!full && !v('hood'), exh = !!full && !v('pipe'); if (!fresh(c, k + colored + float + engine + exh)) continue; // если спойлер, капот или выхлоп куплен отдельно, такая же деталь обвеса не ставится
       for (const m of this.added.get(c) ?? []) m.removeFromParent(); this.added.delete(c); if (c === 'hood') { for (const [m, a] of this.swapped) m.material = a; this.swapped = []; } if (c === 'kit') { for (const [m, a] of this.trims) m.material = a; this.trims = []; } if (!k) continue;
-      const skin = colored === 0 && c !== 'pipe' ? this.paint[0] : colored === 2 ? carbonMat(!!full) : skinMat(full ? 'satin' : 'skin'), key = [id, c, k, float, engine].join(); let list = pieces.get(key); if (!list) pieces.set(key, (list = full ? full.make(body, float, engine) : make(body, k)));
+      const skin = colored === 0 && c !== 'pipe' ? this.paint[0] : colored === 2 ? carbonMat(!!full) : skinMat(full ? 'satin' : 'skin'), key = [id, c, k, float, engine, exh].join(); let list = pieces.get(key); if (!list) pieces.set(key, (list = full ? full.make(body, float, engine, exh) : make(body, k)));
       if (full) for (const [part, re, own] of full.trims) this.parts.get(part)?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.tuned && re.test((m.material as THREE.Material).name)) { this.trims.push([m, m.material as THREE.Material]); m.material = own ? this.paint[0] : colored ? skin : skinMat('satin'); } }); // хром и зеркала под обвес
       if (c === 'hood' && (k === 'carbon' || colored)) this.parts.get('hood')?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'paint') { this.swapped.push([m, m.material as THREE.Material]); m.material = k === 'carbon' && !colored ? carbonMat() : skin; } });
       const inv = new THREE.Matrix4(); this.added.set(c, list.map((p) => { const m = new THREE.Mesh(p.geo, p.mat === 'skin' ? skin : p.mat === 'paint' ? this.paint[0] : skinMat(p.mat)), o = this.parts.get(p.part) ?? this.parts.get('body')!; inv.copy(this.home.get(o.name)!).invert(); m.applyMatrix4(inv); m.castShadow = m.receiveShadow = true; m.userData.tuned = true; o.add(m); return m; }));
