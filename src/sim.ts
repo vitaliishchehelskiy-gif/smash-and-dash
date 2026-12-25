@@ -23,7 +23,7 @@ export class Sim {
   veh: Vehicle; latAcc = 0; longAcc = 0;
   /** yaw — куда смотрит кузов относительно дороги, yawRate — скорость вращения, slip — угол между кузовом и направлением движения, wheelAngle — поворот передних колёс */
   yaw = 0; yawRate = 0; slip = 0; rearSlide = 0; frontSlide = 0;
-  drifting = false; driftSec = 0; driftPts = 0; private driftGrace = 0; private calm = 0;
+  drifting = false; driftSec = 0; driftPts = 0; private calm = 0;
   score = 0; chain = 0; chainT = 0; nitro = 0; nitroT = 0; durability = 100; invuln = 0;
   dead = false; over = false; deadT = 0; maxSpeed = 0; nearCount = 0;
   traffic: Traffic[] = []; ev: Ev[] = [];
@@ -65,10 +65,7 @@ export class Sim {
 
   private player(inp: Input, dt: number) {
     const want = this.dead ? 0 : clamp(inp.steer, -1, 1), k = this.road.at(this.s).k;
-    // Короткий запас, чтобы перекладка руля не обрывала занос
-    if (inp.drift && want !== 0 && !this.dead) this.driftGrace = 0.3; else this.driftGrace -= dt;
-    const drift = inp.drift && this.driftGrace > 0 && !this.dead && this.v > T.driftMinSpeed;
-    this.veh.step(this, { steer: want, gas: clamp(inp.gas, 0, 1), brake: clamp(inp.brake, 0, 1), drift, hand: inp.drift && want === 0 && inp.gas < 0.1, nitro: this.nitroT > 0, dead: this.dead }, k, dt);
+    this.veh.step(this, { steer: want, gas: clamp(inp.gas, 0, 1), brake: clamp(inp.brake, 0, 1), drift: inp.drift, hand: inp.drift && want === 0 && inp.gas < 0.1, nitro: this.nitroT > 0, dead: this.dead }, k, dt);
     if (this.veh.shifted) this.ev.push({ t: 'shift' });
     this.longAcc = lerp(this.longAcc, this.veh.ax, 0.3); this.latAcc = lerp(this.latAcc, this.veh.ay, 0.3);
     this.slip = this.yaw - this.course;
@@ -76,14 +73,15 @@ export class Sim {
     this.rearSlide = clamp((this.veh.rearQ - 1.15) * 0.45, 0, 1) * moving; this.frontSlide = clamp((this.veh.frontQ - 0.86) * 1.6, 0, 0.6) * moving;
 
     // Занос считается по самой машине: кузов едет боком
-    const a = Math.abs(this.slip), side = drift && a > 0.14; this.calm = side ? 0 : this.calm + dt;
+    const a = Math.abs(this.slip), side = this.veh.drifting && !this.dead && this.v > 5 && a > 0.14; this.calm = side ? 0 : this.calm + dt;
     if (side && !this.drifting) { this.drifting = true; this.driftSec = 0; this.driftPts = 0; this.ev.push({ t: 'driftStart' }); }
-    if (this.drifting && (this.calm > 0.35 || this.dead || (!inp.drift && a < 0.14))) { this.drifting = false; this.ev.push({ t: 'driftEnd', points: Math.round(this.driftPts) }); }
+    if (this.drifting && (this.calm > 0.35 || this.dead || !this.veh.loose)) { this.drifting = false; this.ev.push({ t: 'driftEnd', points: Math.round(this.driftPts) }); }
 
     // Бордюр: удар гасится, колёса трутся, кузов разворачивает вдоль дороги
     this.scrapeT -= dt;
-    if (Math.abs(this.d) > T.edge) {
-      const e = Math.sign(this.d), hit = this.vd * e; this.d = e * T.edge;
+    const lim = this.veh.edge(this.yaw);
+    if (Math.abs(this.d) > lim) {
+      const e = Math.sign(this.d), hit = this.vd * e; this.d = e * lim;
       if (this.yaw * e > 0) this.yaw -= this.yaw * Math.min(1, dt * 4) * clamp((Math.abs(this.v) + this.gas * 3) / 8, 0, 1);
       if (hit > 0) {
         if (hit > 0.75 && this.scrapeT <= 0) { this.ev.push({ t: 'scrape', side: e }); this.scrapeT = 0.5; }

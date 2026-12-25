@@ -118,13 +118,49 @@ test('обычная езда устойчива: перестроение бе�
   }
 });
 
-test('без кнопки дрифта машину не заносит: руль туда-сюда на любой скорости, с нитро и без', () => {
-  for (const car of CARS) for (const sec of [0, 45, 90]) for (const nitro of [false, true]) for (const hold of [20, 45, 90]) {
-    const s = mk(3, false, car); s.time = sec; s.setSpeed(28 + sec / 3); s.invuln = 1e9; let kerb = 0;
-    for (let i = 0; i < 1200; i++) {
-      s.traffic = []; s.nextRow = 1e9; if (nitro) s.nitro = 1;
-      s.step({ ...idle, gas: i % 400 < 250 ? 1 : 0, brake: i % 400 > 330 ? 1 : 0, steer: Math.floor(i / hold) % 2 ? 1 : -1, nitro }); s.ev.length = 0; if (Math.abs(s.d) > T.edge - 0.01) kerb = 30; if (kerb-- > 0) continue; // удар о бордюр может сорвать зад
-      assert.ok(Math.abs(s.slip) < (s.brake > 0 || s.v < 15 ? 0.17 : 0.14) && s.rearSlide < (s.brake > 0 ? 0.15 : 0.05), car.id + ' снос ' + s.slip);
+const free = (car, v, d = -5, seed = 3) => { const s = mk(seed, false, car); s.setSpeed(v); s.d = d; s.invuln = 1e9; return s; };
+/** n шагов без трафика; возвращает события и углы */
+const go = (s, inp, n) => { const o = { ev: [], slip: [] }; for (let i = 0; i < n; i++) { s.traffic = []; s.nextRow = 1e9; s.step({ ...idle, ...inp }); o.ev.push(...s.ev); s.ev.length = 0; o.slip.push(s.slip); } return o; };
+const started = (o) => o.ev.some((e) => e.t === 'driftStart');
+
+test('обычные перестроения под полным газом и любая езда без газа зад не срывают', () => {
+  for (const car of CARS) for (const v of [14, 28, 45, 60]) for (const nitro of [false, true]) for (const [hold, gas] of [[12, 1], [24, 1], [20, 0], [90, 0]]) {
+    const s = free(car, v, 0); let kerb = 0;
+    for (let i = 0; i < 600; i++) {
+      if (nitro && gas) s.nitro = 1; const o = go(s, { gas, steer: [1, 0, -1, 0][Math.floor(i / hold) % 4], nitro: nitro && !!gas }, 1); if (Math.abs(s.d) > T.edge - 0.01) kerb = 30; if (kerb-- > 0 || s.v < 8) continue; // удар о бордюр может сорвать зад; на малой скорости угол даёт сама крутая дуга
+      assert.ok(!started(o) && !s.veh.loose && Math.abs(s.slip) < (s.v < 14 ? 0.24 : 0.17), `${car.id} ${v * 3.6 | 0} км/ч, руль ${hold}, газ ${gas}: снос ${s.slip}`);
     }
+  }
+});
+test('долгое торможение перед машиной и объезд под газом зад не срывают', () => {
+  for (const car of CARS) for (const v of [28, 45, 60]) { const s = free(car, v); go(s, { gas: 0, brake: 1 }, 50); const o = go(s, { steer: 1 }, 24); assert.ok(!s.veh.loose && !started(o), `${car.id} ${v}`); }
+});
+test('газ в пол и руль до упора срывают зад без кнопки, чем быстрее едем, тем позже', () => {
+  for (const car of CARS) { let was = 0;
+    for (const v of [12, 28, 50]) { const s = free(car, v); let n = 0; while (!s.veh.loose && n < 120) { go(s, { steer: 1 }, 1); n++; } assert.ok(n / 60 > 0.4 && n / 60 < 1.35 && n > was, `${car.id} ${v}: срыв через ${n / 60}`); was = n;
+      const o = go(s, { steer: 1 }, 45); assert.ok(started(o) && s.slip > 0.22, `${car.id} ${v} угол ${s.slip}`); assert.ok(s.wheelAngle < -0.1, 'контрруль ' + s.wheelAngle); } }
+});
+test('газ, короткий тормоз и руль: зад срывается сразу на любой скорости, в обе стороны', () => {
+  for (const car of CARS) for (const v of [14, 28, 45, 60]) for (const e of [1, -1]) for (const both of [0, 1]) {
+    const s = free(car, v, -5 * e); go(s, {}, 6); go(s, { gas: both, brake: 1 }, 9); let n = 0; while (!s.veh.loose && n < 60) { go(s, { steer: e }, 1); n++; }
+    assert.ok(n / 60 < 0.3, `${car.id} ${v}: ${n / 60}`); const o = go(s, { steer: e }, 50); assert.ok(started(o) && s.slip * e > 0.3 && s.slip * e < 0.8, `${car.id} ${v} угол ${s.slip}`);
+  }
+});
+test('газ держит угол, сброс газа и отпущенный руль выпрямляют машину', () => {
+  for (const car of CARS) for (const v of [18, 28, 50]) {
+    const into = () => { const s = free(car, v); go(s, { brake: 1 }, 9); go(s, { steer: 1 }, 60); return s; };
+    let s = into(); const full = s.slip; go(s, { steer: 1, gas: 0.6 }, 40); assert.ok(s.slip > 0.12 && s.slip < full * 0.85, `${car.id} ${v} полгаза ${s.slip} из ${full}`);
+    for (const inp of [{ steer: 1, gas: 0 }, { steer: 0, gas: 1 }, { steer: 0, gas: 0 }]) { s = into(); const o = go(s, inp, 90); assert.ok(!s.veh.loose && Math.abs(s.slip) < 0.08, `${car.id} ${v} ${JSON.stringify(inp)} ${s.slip}`); assert.ok(Math.min(...o.slip) > -0.12, 'без обратного хлыста ' + Math.min(...o.slip)); assert.ok(o.ev.some((e) => e.t === 'driftEnd')); }
+    s = into(); const o = go(s, { steer: -1 }, 80); assert.ok(s.slip < -0.25, 'перекладка ' + s.slip); assert.ok(!o.ev.some((e) => e.t === 'driftEnd'), 'перекладка не рвёт занос'); assert.ok(s.nitro > 0.1);
+  }
+});
+test('боком машина не проходит сквозь отбойник ни носом, ни хвостом', () => {
+  for (const car of CARS) for (const v of [16, 28, 50]) for (const e of [1, -1]) { const s = free(car, v, 3 * e), [hw, hl] = car.half; go(s, { brake: 1 }, 9);
+    for (let i = 0; i < 200; i++) { go(s, { steer: i < 120 ? e : -e }, 1); const w = hw * Math.cos(s.yaw) + hl * Math.sin(Math.abs(s.yaw)); assert.ok(Math.abs(s.d) + w < T.edge + hw + 0.3, `${car.id} ${v}: ${Math.abs(s.d) + w}`); } }
+});
+test('в повороте занос держится долго и машина остаётся на дороге', () => {
+  for (const car of CARS) for (const v of [22, 32]) {
+    const s = free(car, v, 0), c = s.road.nextCurve(0), e = Math.sign(c.k); s.s = c.a + (c.b - c.a) * 0.25; s.d = -3 * e; go(s, { brake: 1 }, 9);
+    let side = 0; for (let i = 0; i < 180; i++) { go(s, { steer: e * (s.d * e > 2.5 ? 0.62 : 1) }, 1); if (s.slip * e > 0.2) side++; assert.ok(Math.abs(s.d) <= T.edge + 0.01); } assert.ok(side > 100, `${car.id} ${v}: боком ${side / 60} с`); assert.ok(s.v > v * 0.7, 'скорость ' + s.v);
   }
 });
