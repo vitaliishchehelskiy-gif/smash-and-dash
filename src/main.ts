@@ -320,7 +320,7 @@ function drawRun(dt: number, active: boolean) {
   view.update(active ? dt : 0, vel);
   // Дым и следы
   const sliding = !sim.dead && sim.rearSlide > 0.12; smokeT += active ? dt : 0;
-  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 3; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
+  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 2; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
   if (sim.stage >= 3 && smokeT > 0.03) { v1.set((Math.random() - 0.5) * 0.7, 0.85, def.half[1] * 0.62).applyMatrix4(view.root.matrixWorld); fx.smoke(v1, v2.copy(vel).multiplyScalar(0.8), true, save.cam === 1 ? 0.32 : 0.5); if (Math.random() < 0.12) fx.sparks(v1, vel, 3); }
   if (smokeT > 0.03) smokeT = 0;
   // Трафик и свечение огней

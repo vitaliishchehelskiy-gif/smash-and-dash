@@ -4,7 +4,7 @@ interface P { x: number; y: number; z: number; vx: number; vy: number; vz: numbe
 const SMOKE_VS = `attribute vec4 c; attribute float s; attribute vec3 q; varying vec4 v; varying vec3 k; varying vec3 vp; varying vec2 wy; uniform float h;
   void main(){ v=c; k=q; vec4 p=modelViewMatrix*vec4(position,1.); vp=p.xyz; gl_Position=projectionMatrix*p;
     float px=min(s*h*projectionMatrix[1][1]*.5/max(-p.z,.1), 900.); gl_PointSize=px; wy=vec2(position.y, px*max(-p.z,.1)/(h*projectionMatrix[1][1]*.5)*viewMatrix[1][1]);
-    v.a*=q.y>3.5 ? smoothstep(.3,1.6,-p.z) : smoothstep(.5,3.5,-p.z); }`; // kind 4–7 — дым поломки, он обязан быть виден; у самой камеры дым тает, а не закрывает экран
+    v.a*=q.y>3.5 ? smoothstep(.3,1.6,-p.z) : smoothstep(1.,4.5,-p.z); }`; // kind 4–7 — дым поломки, он обязан быть виден; у самой камеры дым тает, а не закрывает экран
 /** Дым: клочья из текстуры плотности, тают с возрастом, свет сверху, у асфальта и поверх своей машины реже */
 const SMOKE_FS = `varying vec4 v; varying vec3 k; varying vec3 vp; varying vec2 wy; uniform sampler2D puff; uniform mat4 car; uniform vec3 half3; uniform float keep;
   void main(){ vec2 o=gl_PointCoord-.5; float r2=dot(o,o)*4.; if(r2>1.) discard;
@@ -12,11 +12,11 @@ const SMOKE_FS = `varying vec4 v; varying vec3 k; varying vec3 vp; varying vec2 
     float a=smoothstep(k.z*.55, k.z*.55+.6, t.a)*(1.-r2)*v.a;
     a*=smoothstep(0.,.45,wy.x-o.y*wy.y);
     // Луч через эту точку проходит сквозь машину — дым перед ней прозрачнее, цвет кузова видно
-    if(keep<1.){ vec3 e=(car*vec4(0.,0.,0.,1.)).xyz/half3, d=normalize((car*vec4(vp.xy+vec2(o.x,-o.y)*wy.y,vp.z,0.)).xyz/half3); float n=length(e-d*dot(e,d)), front=1.-smoothstep(.4,1.6,dot((car*vec4(vp,1.)).xyz/half3-e,d)-length(e)); a*=mix(1.,mix(k.y>3.5?.8:keep,1.,smoothstep(.75,1.7,n)),front); }
+    if(keep<1.){ vec3 e=(car*vec4(0.,0.,0.,1.)).xyz/half3, d=normalize((car*vec4(vp.xy+vec2(o.x,-o.y)*wy.y,vp.z,0.)).xyz/half3); float n=length(e-d*dot(e,d)), front=1.-smoothstep(.4,1.6,dot((car*vec4(vp,1.)).xyz/half3-e,d)-length(e)); a*=mix(1.,mix(k.y>3.5?max(keep,.45):keep,1.,smoothstep(.85,1.6,n)),front); }
     vec2 g=(t.rg*2.-1.)*m; float lit=clamp(.62-g.y*.55+g.x*.2-o.y*.35,0.,1.);
     vec3 col=v.rgb;
     #ifdef TONE_MAPPING
-    a=1.-pow(1.-min(a,1.),1.8); col*=1.5; // без пост-обработки смешивание идёт после гаммы, и дым выходит бледнее
+    a=1.-pow(1.-min(a,1.),1.5); col*=1.3; // без пост-обработки смешивание идёт после гаммы, и дым выходит бледнее
     #endif
     gl_FragColor=vec4(col*mix(vec3(.5,.54,.62),vec3(1.08,1.05,1.),lit),a);
     #include <tonemapping_fragment>
@@ -80,12 +80,12 @@ export class Fx {
   private reset(i: number, z: number) { const a = Math.random() * Math.PI * 2, r = 2.6 + Math.random() * 5; this.lp.set([Math.cos(a) * r, Math.sin(a) * r * 0.7 + 0.6, z, Math.cos(a) * r, Math.sin(a) * r * 0.7 + 0.6, z - 3], i * 6); }
   height(h: number) { this.smokeP.mat.uniforms.h.value = this.glow.mat.uniforms.h.value = h; }
   /** Своя машина: перед ней дым реже. keep=1 — вид из салона, прятать нечего */
-  car(root: THREE.Object3D, cam: THREE.Camera, half: readonly number[], inside: boolean, post: boolean) { const m = this.smokeP.mat, u = m.uniforms; /* с пост-обработкой прозрачность дыма остаётся в альфе кадра: по ней гасятся тени под дымом */ m.blending = post ? THREE.CustomBlending : THREE.NormalBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; u.keep.value = inside ? 1 : 0.2; cam.updateMatrixWorld(); u.car.value.copy(root.matrixWorld).invert().multiply(cam.matrixWorld); /* центр машины — на середине её высоты */ u.car.value.premultiply(M.makeTranslation(0, -0.65, 0)); u.half3.value.set(half[0], 0.7, half[1]); }
+  car(root: THREE.Object3D, cam: THREE.Camera, half: readonly number[], inside: boolean, post: boolean) { const m = this.smokeP.mat, u = m.uniforms; /* с пост-обработкой прозрачность дыма остаётся в альфе кадра: по ней гасятся тени под дымом */ m.blending = post ? THREE.CustomBlending : THREE.NormalBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; u.keep.value = inside ? 1 : 0.05; cam.updateMatrixWorld(); u.car.value.copy(root.matrixWorld).invert().multiply(cam.matrixWorld); /* центр машины — на середине её высоты */ u.car.value.premultiply(M.makeTranslation(0, -0.65, 0)); u.half3.value.set(half[0], 0.7, half[1]); }
   private puff(p: THREE.Vector3, v: THREE.Vector3, o: { sp: number; vy: number; life: number; size: number; grow: number; c: [number, number, number]; a: number; dark?: boolean }) { this.smokeP.emit({ x: p.x, y: p.y, z: p.z, vx: v.x + R() * o.sp, vy: o.vy, vz: v.z + R() * o.sp, life: o.life, max: o.life, size: o.size, grow: o.grow, g: 0, r: o.c[0], gr: o.c[1], b: o.c[2], a: o.a, rot: Math.random() * 6.28, spin: R() * 1.8, kind: Math.floor(Math.random() * 4) + (o.dark ? 4 : 0) }); }
-  smoke(p: THREE.Vector3, v: THREE.Vector3, dark = false, size = 0.7) { const c = dark ? 0.05 + Math.random() * 0.05 : 0.7; this.puff(v3.copy(p).add(v4.set(R() * 0.3, 0, R() * 0.3)), v, { sp: 1.6, vy: 1.1 + Math.random(), life: 1.1 + Math.random() * 0.5, size, grow: 2.6, c: [c, c, c * 1.05], a: dark ? 0.6 : 0.3, dark }); }
+  smoke(p: THREE.Vector3, v: THREE.Vector3, dark = false, size = 0.7) { const c = dark ? 0.05 + Math.random() * 0.05 : 0.7; this.puff(v3.copy(p).add(v4.set(R() * 0.3, 0, R() * 0.3)), v, { sp: 1.6, vy: 1.1 + Math.random(), life: 1.1 + Math.random() * 0.5, size, grow: 2.6, c: [c, c, c * 1.05], a: dark ? 0.5 : 0.25, dark }); }
   /** Дым из-под шин: клочья стелются у колеса, расползаются и тают позади машины */
-  tyre(p: THREE.Vector3, v: THREE.Vector3, k: number, tint?: [number, number, number]) { const c = 0.72 + Math.random() * 0.12, l = 1.1 + Math.random() * 1.1, b = -Math.random() * 0.14; v3.set(p.x + R() * 0.3 + v.x * b, p.y + 0.1 + Math.random() * 0.15, p.z + R() * 0.3 + v.z * b);
-    this.puff(v3, v, { sp: 2.4, vy: 0.5 + Math.random() * 1.2, life: l, size: 0.8 + Math.random() * 0.6, grow: 4, c: tint ? [c * (0.08 + tint[0] * 0.95), c * (0.08 + tint[1] * 0.95), c * (0.08 + tint[2] * 0.95)] : [c, c, c], a: 0.24 + 0.28 * k }); }
+  tyre(p: THREE.Vector3, v: THREE.Vector3, k: number, tint?: [number, number, number]) { const c = 0.72 + Math.random() * 0.12, l = 0.8 + Math.random() * 0.8, b = -Math.random() * 0.14; v3.set(p.x + R() * 0.3 + v.x * b, p.y + 0.1 + Math.random() * 0.15, p.z + R() * 0.3 + v.z * b);
+    this.puff(v3, v, { sp: 2.4, vy: 0.25 + Math.random() * 0.6, life: l, size: 0.7 + Math.random() * 0.5, grow: 3.2, c: tint ? [c * (0.08 + tint[0] * 0.95), c * (0.08 + tint[1] * 0.95), c * (0.08 + tint[2] * 0.95)] : [c, c, c], a: 0.22 + 0.2 * k }); }
   sparks(p: THREE.Vector3, v: THREE.Vector3, n: number) { for (let i = 0; i < n; i++) { const l = 0.3 + Math.random() * 0.5; this.glow.emit({ x: p.x, y: p.y, z: p.z, vx: v.x * 0.8 + R() * 11, vy: 1 + Math.random() * 6, vz: v.z * 0.8 + R() * 11, life: l, max: l, size: 0.09 + Math.random() * 0.1, grow: 0, g: 14, r: 1, gr: 0.65 + Math.random() * 0.3, b: 0.25, a: 1 }); } }
   /** Следы шин: i — номер колеса, on=false разрывает след */
   mark(i: number, p: THREE.Vector3, right: THREE.Vector3, on: boolean) {
