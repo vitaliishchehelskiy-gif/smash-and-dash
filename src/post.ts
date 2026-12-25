@@ -34,13 +34,15 @@ export class Post {
     this.c = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2, depthTexture: new THREE.DepthTexture(4, 4) }));
     this.c.addPass(new RenderPass(scene, cam)); this.ao = new Ao(cam); this.c.addPass(this.ao);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.2, 0.7, 1.1); this.c.addPass(this.bloom);
+    // Свечение не трогает альфу: в ней плотность дыма
+    const bm = this.bloom.blendMaterial; bm.blending = THREE.CustomBlending; bm.blendSrc = THREE.SrcAlphaFactor; bm.blendDst = THREE.OneFactor; bm.blendSrcAlpha = THREE.ZeroFactor; bm.blendDstAlpha = THREE.OneFactor;
     this.grade = new ShaderPass(new THREE.ShaderMaterial({
       uniforms: { tDiffuse: { value: null }, blur: { value: 0 }, ao: { value: this.ao.rt.texture }, px: { value: new THREE.Vector2() }, t: { value: 0 } }, vertexShader: VS,
       fragmentShader: `uniform sampler2D tDiffuse, ao; uniform float blur, t; uniform vec2 px; varying vec2 u;
         float occ(){ vec2 c=texture2D(ao,u).rg; float s=c.r*1e-3, w=1e-3; for(int i=0;i<16;i++){ vec2 o=vec2(float(i%4)-1.5,float(i/4)-1.5); vec2 q=texture2D(ao,u+o*px).rg; float k=max(0.,1.-abs(q.g-c.g)/(.04*c.g+.05)); s+=q.r*k; w+=k; } return s/w; }
-        void main(){ vec2 d=u-vec2(.5,.52); float r=dot(d,d); vec3 c=texture2D(tDiffuse,u).rgb;
+        void main(){ vec2 d=u-vec2(.5,.52); float r=dot(d,d); vec4 px4=texture2D(tDiffuse,u); vec3 c=px4.rgb;
           if(blur>.01){ vec2 st=d*blur*smoothstep(.03,.4,r)*.035; for(int i=1;i<6;i++) c+=texture2D(tDiffuse,u-st*float(i)).rgb; c/=6.; }
-          float o=occ(), y=dot(c,vec3(.3,.59,.11)); c*=mix(mix(o,1.,.25)*mix(vec3(.94,.97,1.),vec3(1.),o),vec3(1.),smoothstep(1.2,3.,y));
+          float o=mix(1.,occ(),pow(clamp(px4.a,0.,1.),2.5)), y=dot(c,vec3(.3,.59,.11)); c*=mix(mix(o,1.,.25)*mix(vec3(.94,.97,1.),vec3(1.),o),vec3(1.),smoothstep(1.2,3.,y));
           gl_FragColor=vec4(c,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

@@ -320,7 +320,7 @@ function drawRun(dt: number, active: boolean) {
   view.update(active ? dt : 0, vel);
   // Дым и следы
   const sliding = !sim.dead && sim.rearSlide > 0.12; smokeT += active ? dt : 0;
-  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 5; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
+  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 3; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
   if (sim.stage >= 3 && smokeT > 0.03) { v1.set((Math.random() - 0.5) * 0.7, 0.85, def.half[1] * 0.62).applyMatrix4(view.root.matrixWorld); fx.smoke(v1, v2.copy(vel).multiplyScalar(0.8), true, save.cam === 1 ? 0.32 : 0.5); if (Math.random() < 0.12) fx.sparks(v1, vel, 3); }
   if (smokeT > 0.03) smokeT = 0;
   // Трафик и свечение огней
@@ -420,7 +420,7 @@ function tick(now: number, draw: boolean) {
   }
   const active = mode === 'run', dt = active ? real : 0;
   if (mode === 'garage') drawGarage(real); else if (mode !== 'load') drawRun(active ? real : 0, active);
-  fx.update(mode === 'garage' ? real : dt, active ? clamp((sim.nitroT > 0 ? 1 : 0) + clamp((sim.v - 48) / 60, 0, 0.3), 0, 1) : 0, sim.v, save.quality > 0);
+  fx.car(view.root, camera, view.def.half, mode === 'run' && save.cam === 1, save.quality === 2 && !!post); fx.update(mode === 'garage' ? real : dt, active ? clamp((sim.nitroT > 0 ? 1 : 0) + clamp((sim.v - 48) / 60, 0, 0.3), 0, 1) : 0, sim.v, save.quality > 0);
   sound.drive(active, sim.rpm, sim.gas, Math.abs(sim.v) * 3.6, Math.min(1, Math.max(sim.rearSlide * 0.9, sim.frontSlide)), sim.nitroT > 0 ? 1 : 0);
   { let near = 1e9; if (active && sim.police.on) for (const c of sim.police.alive) near = Math.min(near, Math.abs(c.s - sim.s)); sound.siren(clamp(1.1 - near / 90, 0, 1)); }
   if (draw) { if (save.cam === 1 && mode !== 'garage' && view.cabin) view.cabin.reflect(renderer, scene, view.root, save.quality > 0);
