@@ -21,7 +21,7 @@ export function kit2(b: Body, spoiler: boolean): Piece[] {
     const base = (z: number, y: number) => { const f = Math.min(59.999, Math.max(0, ((z - z0) / (z1 - z0)) * 60)), i = Math.floor(f), [p, q, r] = g.map((l) => l[i] + (l[i + 1] - l[i]) * (f - i)), t = y - bot, w = 0.05, u = Math.min(1, (t < -w ? 0 : t < w ? (t + w) ** 2 / (4 * w) : t) / (top(z) - bot)); return p * (1 - u) * (1 - 2 * u) + 4 * q * u * (1 - u) + r * u * (2 * u - 1); };
     const X = (z: number, y: number) => base(z, y) + 0.003 + W * bulge(z, y);
     const y1 = top(z1), y2 = top(z0), a0 = Math.asin((y0 - h.y) / G), A = [[z1, y0], [z1, y1], [z0, y2], [z0, y0]].map(([z, y]) => Math.atan2(y - h.y, z - h.z)); if (A[3] < 0) A[3] += Math.PI * 2;
-    const as = [a0, ...[A[1], A[2]], Math.PI - a0].flatMap((v, i, l) => (i ? span(l[i - 1], v, i === 2 ? 61 : 31).slice(1) : [v]));
+    const as = [a0, ...[A[1], A[2]], Math.PI - a0].flatMap((v, i, l) => (i ? span(0, 1, i === 2 ? 61 : 35).slice(1).map((t) => l[i - 1] + (v - l[i - 1]) * (i === 1 ? 1 - (1 - t) ** 1.7 : i === 3 ? t ** 1.7 : t - Math.sin(t * Math.PI * 2) * 0.09)) : [v])); // к углам панели лучи гуще, иначе на перегибе видны складки
     const edge = (a: number): P2 => { const c = Math.cos(a), s = Math.sin(a), side = Math.min(c > 0 ? (z1 - h.z) / c : 9, c < 0 ? (z0 - h.z) / c : 9); let t = side; if (s > 0) for (let k = 0; k < 12; k++) t = Math.min(side, (top(Math.min(z1, Math.max(z0, h.z + c * t))) - h.y) / s); return [h.z + c * t, Math.max(y0, h.y + s * t)]; };
     const V = [0, 0.02, 0.06, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.76, 0.84, 0.9, 0.95, 0.98, 1];
     for (const s of [-1, 1]) skin.push(loft(as.map((a): V[] => {

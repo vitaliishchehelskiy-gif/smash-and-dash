@@ -36,11 +36,27 @@ const FULL: Record<string, { make: (b: Body, spoiler: boolean, blower: boolean, 
   daytona: { make: kit1, trims: [] },
   ring: { make: kit3, trims: [['body', /^m5$/], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
   auto: { make: kit4, trims: [['bumper_rear', /^m[45]$/], ['bumper_front', /^m[368]$/], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
-  drift: { make: kit2, trims: [['bumper_front', /^m1$/, true], ['bumper_rear', /^m1$/, true], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
+  drift: { make: kit2, trims: [['bumper_front', /^m1$/, true], ['bumper_rear', /^m1$/, true]] },
   lemans: { make: kit5, trims: [['top', /^m6$/], ['mirror_l', /^m1$/], ['mirror_r', /^m1$/]] },
 };
 /** Посадка: насколько опустить кузов, вынос колёс, развал */
 const STANCE: Record<string, [number, number, number]> = { '': [0, 0, 0], sport: [-0.03, 0.01, 0.02], low: [-0.055, 0.02, 0.05], stance: [-0.07, 0.035, 0.13], lift: [0.09, 0.02, 0] };
+/** Зазоры в арках у машин разные: доля от общей глубины посадки, при которой шина ещё помещается под крыло */
+const DEEP: Record<string, number> = { car3: 0.5, car4: 0.8, car5: 0.45 };
+/** На сколько метров убрать колёса внутрь, чтобы шина не протыкала крыло: спереди, спереди на радиан поворота, сзади. Ключ: машина, обвес, посадка */
+const TUCK: Record<string, [number, number, number]> = {
+  'car1,,low': [0, 0.02, 0], 'car1,,stance': [0, 0.07, 0], 'car1,daytona,sport': [0.002, 0.03, 0], 'car1,daytona,low': [0.011, 0.11, 0],
+  'car1,daytona,stance': [0.011, 0.17, 0], 'car1,wide,low': [0.011, 0.08, 0], 'car1,wide,stance': [0.011, 0.14, 0], 'car2,,stance': [0, 0.02, 0],
+  'car2,drift,sport': [0, 0, 0.024], 'car2,drift,low': [0.002, 0, 0], 'car2,drift,stance': [0.028, 0.14, 0.02], 'car2,wide,sport': [0, 0, 0.004],
+  'car2,wide,low': [0.02, 0.04, 0.025], 'car2,wide,stance': [0.023, 0.15, 0.014], 'car3,,sport': [0.001, 0.09, 0.009], 'car3,,low': [0.008, 0.14, 0],
+  'car3,,stance': [0, 0.23, 0], 'car3,ring,': [0, 0.1, 0], 'car3,ring,sport': [0, 0.2, 0], 'car3,ring,low': [0, 0.24, 0],
+  'car3,ring,stance': [0, 0.24, 0], 'car3,wide,': [0, 0.16, 0], 'car3,wide,sport': [0, 0.24, 0], 'car3,wide,low': [0, 0.24, 0],
+  'car3,wide,stance': [0, 0.24, 0], 'car4,,low': [0, 0.12, 0], 'car4,,stance': [0.005, 0.18, 0], 'car4,auto,low': [0, 0.12, 0],
+  'car4,auto,stance': [0.005, 0.18, 0], 'car4,wide,sport': [0.025, 0.05, 0.018], 'car4,wide,low': [0.025, 0.19, 0.025], 'car4,wide,stance': [0.025, 0.24, 0.024],
+  'car5,,sport': [0, 0.13, 0], 'car5,,low': [0.023, 0.04, 0], 'car5,,stance': [0, 0.21, 0.003], 'car5,lemans,sport': [0, 0.14, 0],
+  'car5,lemans,low': [0.009, 0.1, 0], 'car5,lemans,stance': [0.018, 0.1, 0], 'car5,wide,sport': [0, 0.12, 0], 'car5,wide,low': [0, 0.24, 0],
+  'car5,wide,stance': [0, 0.24, 0],
+};
 /** Тонировка: прозрачность, цвет */
 const TINT: Record<string, [number, number]> = { light: [0.62, 0x080d10], dark: [0.86, 0x040607], limo: [0.985, 0x010102], gold: [0.9, 0x6b4208], blue: [0.88, 0x06234f], violet: [0.88, 0x2a0b50] };
 let neonTex: THREE.Texture | null = null;
@@ -120,8 +136,9 @@ export class CarView {
     if (fresh('vinyl', v('vinyl') + n('vinyl') + (v('vinyl') === 'number' ? num : ''))) { const t = v('vinyl') ? vinyl(this.def, v('vinyl'), cat('vinyl').colors![n('vinyl')], num) : null; for (const m of this.paint) { const u = m.userData.fx as PaintFx; u.uVin.value?.dispose(); u.uVin.value = t; u.uOn.value = t ? 1 : 0; u.uHalf.value = this.def.half[1]; } }
     if (this.rim !== rim || fresh('rim', String(n('rim')))) { this.keys.rim = String(n('rim')); this.rim = rim; this.setRims(rim, n('rim')); this.keys.cal = '?'; }
     if (fresh('cal', v('cal'))) paintCal(this.hubs, hexOf('cal', v('cal')) ?? null);
-    const ring = v('kit') === 'ring', [low, push, camber] = STANCE[v('stance')], drop = ring ? Math.max(low, -0.035) : low /* обвес Осы низкий: ниже он цепляет асфальт */, wide = { wide: 0.045, drift: 0.065, daytona: 0.04, ring: 0.03, lemans: -0.015 }[v('kit')] ?? 0, out = ring ? Math.min(push, 0.005) : push; this.drop = drop;
-    for (const h of this.hubs) { const q = h.left ? 1 : -1; h.axle.position.set(h.at.x + q * (out + wide), h.at.y + Math.sin(camber) * h.w * 0.28, h.at.z); h.axle.rotation.z = q * camber; }
+    const [low, out, camber] = STANCE[v('stance')], drop = low < 0 ? low * (DEEP[id] ?? 1) : low, wide = { wide: 0.045, drift: 0.065, daytona: 0.04, ring: 0.03, lemans: -0.015 }[v('kit')] ?? 0; this.drop = drop;
+    const st = v('stance'), full = v('kit') === 'wide' || FULL[v('kit')] ? v('kit') : ''; this.tuck = TUCK[[id, full, st].join()] ?? [0, 0, 0];
+    for (const h of this.hubs) { const q = h.left ? 1 : -1; h.axle.position.set(0, h.at.y + Math.sin(camber) * h.w * 0.28, h.at.z); h.axle.userData.x = h.at.x + q * (out + wide); h.axle.rotation.z = q * camber; } this.seat();
     if (fresh('tint', v('tint'))) { const t = TINT[v('tint')]; this.tint = t ? t[0] : this.def.fit ? 0.72 : 0.4; for (const g of this.glass) { g.color.set(t ? t[1] : this.def.fit ? 0x05080a : 0x0c1418); g.opacity = this.tint; } }
     this.lamp2 = hexOf('lamp', v('lamp')) ?? ''; if (fresh('lamp', v('lamp'))) for (const m of this.lights) { const b = (m.userData.lamp ??= { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(b.c); m.emissiveIntensity = b.i; if (this.lamp2) { m.emissive.set(this.lamp2); m.emissiveIntensity = m.map ? 0.75 : 0.32; } }
     this.neonHex = hexOf('neon', v('neon')) ?? ''; if (fresh('neon', v('neon') ? '1' : '')) { this.dropNeon(); if (v('neon')) this.root.add((this.neon = neonGlow(this.def.half[0] * 2, this.def.half[1] * 2))); } this.glow();
@@ -191,7 +208,10 @@ export class CarView {
   /** Из салона стекло почти прозрачное */
   setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) this.makeCabin(); if (this.cabin && this.cabin.group.visible !== v || v && this.stock.some((m) => m.visible)) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.gloss(v); } } this.glass.forEach((g) => { g.opacity = v ? 0.05 : this.tint; }); }
   /** steer — руль, angle — угол передних колёс, рад */
-  setSteer(steer: number, angle?: number) { if (this.wheel) this.wheel.quaternion.setFromAxisAngle(this.axis, -steer * 1.9).multiply(this.wheelQ); this.wheels.forEach((w) => { if (w.name[6] === 'f') w.rotation.y = -(angle ?? steer * 0.38); }); for (const h of this.hubs) for (const c of [h.stockCal, h.cal]) if (c) c.rotation.y = h.pivot.rotation.y; }
+  setSteer(steer: number, angle?: number) { if (this.wheel) this.wheel.quaternion.setFromAxisAngle(this.axis, -steer * 1.9).multiply(this.wheelQ); this.wheels.forEach((w) => { if (w.name[6] === 'f') w.rotation.y = -(angle ?? steer * 0.38); }); for (const h of this.hubs) for (const c of [h.stockCal, h.cal]) if (c) c.rotation.y = h.pivot.rotation.y; this.seat(); }
+  private tuck: [number, number, number] = [0, 0, 0];
+  /** Ставит колёса по ширине: чем сильнее повёрнуты передние, тем глубже они уходят под крыло */
+  private seat() { for (const h of this.hubs) { const x: number = h.axle.userData.x ?? h.at.x, [f, k, r] = this.tuck, a = Math.min(0.68, Math.abs(h.pivot.rotation.y)); h.axle.position.x = x - (h.left ? 1 : -1) * (h.front ? f + k * (a < 0.5 ? 2 * a * (1 - a) : a) : r); } }
   /** Путь передних и задних колёс за кадр: при пробуксовке и блокировке он разный */
   roll(front: number, rear: number) { this.spin = (this.spin + front / 0.31) % (Math.PI * 2); this.spinR = (this.spinR + rear / 0.31) % (Math.PI * 2); this.wheels.forEach((w) => (w.rotation.x = w.name[6] === 'f' ? this.spin : this.spinR)); }
   repair(stage = 0) {
