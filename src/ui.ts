@@ -74,7 +74,7 @@ export class UI {
   garage(i: number, s: Save) {
     const c = CARS[i], own = s.owned[c.id], up = own?.up ?? { handling: 0, nitro: 0, armor: 0 }, st = (k: Key, v: number, col: string) => `<div class="p"><small>${t(k)}</small>${bar(Math.round(v), 10, col)}</div>`;
     this.main.innerHTML = `<div class="gar"><div class="gl"><div class="name"><i>${c.cls}</i><b>${c.name[lang()]}</b></div>
-      <div class="stats">${st('speed', 6 + (c.speed - 1) * 50, '#37b6ff')}${st('handling', c.lat - 4 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
+      <div class="stats">${st('speed', 5 + (c.speed - 1) * 57, '#37b6ff')}${st('handling', c.lat - 4 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
       <div class="sw">${c.colors.map((x, k) => `<button data-a="color:${k}" class="${own && own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`).join('')}</div>
       ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="p" style="padding:.7em 1em"><span style="display:block">${t('buyFirst')}</span></div>`}</div>
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>

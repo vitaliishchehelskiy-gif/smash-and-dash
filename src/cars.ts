@@ -38,10 +38,10 @@ export class CarView {
   parts = new Map<string, THREE.Object3D>(); private home = new Map<string, THREE.Matrix4>();
   private wheels: THREE.Object3D[] = []; private wheel?: THREE.Object3D; private axis = new THREE.Vector3(0, 0.3, -1).normalize(); private wheelQ = new THREE.Quaternion();
   private paint: THREE.MeshStandardMaterial[] = []; private glass: THREE.MeshStandardMaterial[] = [];
-  private debris: Debris[] = []; private scene: THREE.Scene; private spin = 0; private spinR = 0;
+  private debris: Debris[] = []; private scene: THREE.Scene; private spin = 0; private tint: number; private spinR = 0;
 
   constructor(def: CarDef, src: THREE.Group, scene: THREE.Scene) {
-    this.def = def; this.scene = scene;
+    this.def = def; this.scene = scene; this.tint = def.fit ? 0.72 : 0.4;
     const mats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
     const model = src.clone(true);
     model.traverse((o) => {
@@ -51,7 +51,7 @@ export class CarView {
         const c = a.name === 'paint' ? carPaint(a) : a.clone(); mats.set(a, c);
         c.side = THREE.DoubleSide;
         if (a.name === 'paint') { c.map = null; c.metalness = def.metal; c.roughness = 0.36; c.envMapIntensity = 0.6; this.paint.push(c); }
-        else if (a.name === 'glass') { c.map = null; c.color.set(0x0c1418); c.transparent = true; c.opacity = 0.4; c.roughness = 0.05; c.metalness = 0.6; c.depthWrite = false; this.glass.push(c); }
+        else if (a.name === 'glass') { c.map = null; c.color.set(0x0c1418); c.transparent = true; c.opacity = this.tint; c.roughness = 0.05; c.metalness = 0.6; c.depthWrite = false; if (def.fit) { c.color.set(0x05080a); c.metalness = 0.1; } this.glass.push(c); }
         else if (a.name === 'interior') { c.metalness = 0; c.roughness = 0.85; c.envMapIntensity = 1.3; if (c.map) c.color.setScalar(1.9); else c.color.setRGB(0.09, 0.09, 0.1); }
         else if (a.name === 'lights') { c.emissive.set(0xfff4dc); c.emissiveIntensity = 0.35; c.emissiveMap = c.map; c.metalness = 0.1; }
         else if (a.name === 'taillights') { c.emissive.set(0xff2010); c.emissiveIntensity = 0.5; c.emissiveMap = c.map; }
@@ -72,6 +72,10 @@ export class CarView {
   /** Подробный салон строится при первом взгляде изнутри и заменяет штатную заглушку модели */
   private makeCabin() {
     const id = this.def.id, shell: THREE.Mesh[] = [], old: THREE.Mesh[] = [], inv = new THREE.Matrix4(); this.chassis.updateWorldMatrix(true, true); inv.copy(this.chassis.matrixWorld).invert();
+    if (this.def.fit) { // салон Осы, посаженный в другой кузов: крыша со стойками и заглушка изнутри не нужны
+      for (const [n, o] of this.parts) o.traverse((q) => { const m = q as THREE.Mesh; if (m.isMesh && (n === 'top' || (m.material as THREE.Material).name === 'interior')) this.stock.push(m); });
+      this.cabin = new Cabin3([], this.def.fit.trim); this.cabin.group.position.set(0, this.def.fit.y, this.def.fit.z); this.chassis.add(this.cabin.group); return;
+    }
     const hide = id === 'car2' ? ['interior'] : ['interior', 'm7', 'm8', 'm9'];
     for (const [n, o] of this.parts) o.traverse((q) => {
       const m = q as THREE.Mesh; if (!m.isMesh) return; const a = (m.material as THREE.Material).name, door = n.startsWith('door'); if (n === 'body' && a === 'interior') shell.push(m);
@@ -91,7 +95,7 @@ export class CarView {
   }
   drive(s: Omit<CabinState, 'doorL' | 'doorR'>, dt: number) { const on = (n: string) => { const o = this.parts.get(n); return !o || (o.visible && o.parent === this.chassis); }; if (this.cabin?.group.visible) this.cabin.update({ ...s, doorL: on('door_l'), doorR: on('door_r') }, dt); }
   /** Из салона стекло почти прозрачное */
-  setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) this.makeCabin(); if (this.cabin && this.cabin.group.visible !== v || v && this.stock[0]?.visible) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.paint.forEach((p) => { p.envMapIntensity = v ? 0.15 : 0.6; p.roughness = v ? 0.6 : 0.36; (p as THREE.MeshPhysicalMaterial).clearcoat = v ? 0.12 : 0.7; }); } } this.glass.forEach((g) => { g.opacity = v ? 0.05 : 0.4; }); }
+  setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) this.makeCabin(); if (this.cabin && this.cabin.group.visible !== v || v && this.stock.some((m) => m.visible)) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.paint.forEach((p) => { p.envMapIntensity = v ? 0.15 : 0.6; p.roughness = v ? 0.6 : 0.36; (p as THREE.MeshPhysicalMaterial).clearcoat = v ? 0.12 : 0.7; }); } } this.glass.forEach((g) => { g.opacity = v ? 0.05 : this.tint; }); }
   /** steer — руль, angle — угол передних колёс, рад */
   setSteer(steer: number, angle?: number) { if (this.wheel) this.wheel.quaternion.setFromAxisAngle(this.axis, -steer * 1.9).multiply(this.wheelQ); this.wheels.forEach((w) => { if (w.name[6] === 'f') w.rotation.y = -(angle ?? steer * 0.38); }); }
   /** Путь передних и задних колёс за кадр: при пробуксовке и блокировке он разный */

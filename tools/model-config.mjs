@@ -1,6 +1,8 @@
 // Что в какой модели является какой деталью, что удаляется и что закрашивается.
 // Координаты в classify — уже после cfg.fix (м, +Z вперёд, +X влево), но до центрирования.
 
+import { above, below, range, side } from './slice.mjs';
+
 export const cars = ({ wheelName, mid }) => [
   {
     src: 'models/duke_69_-_low_poly_model.glb', out: 'car1.glb', tex: 1024,
@@ -89,6 +91,65 @@ export const cars = ({ wheelName, mid }) => [
       10: [{ ring: [0.5, 0.5, 0.395, 0.47], color: [26, 26, 26] }],
     },
     matName: (n) => ({ Chocofur_Free_Car_02_Exterior_01: 'paint', Chocofur_Free_Car_02_Glass_01: 'glass', Interior: 'interior', lights_front: 'lights', lights_tail: 'taillights' }[n]),
+  },
+  ...solid({ wheelName }),
+];
+
+const X = 0, Y = 1, Z = 2, S = [1, -1];
+/** Внутренности: видны через стёкла и на месте оторванных деталей. belt — подоконная линия, seat — z сидений, front/rear — z моторного отсека и багажника */
+function guts(addBox, { w, belt, seat, front, rear, engine = true }) {
+  const trim = [0.09, 0.09, 0.1], dark = [0.015, 0.015, 0.017], metal = [0.16, 0.165, 0.17];
+  addBox('body', [-w, 0.2, seat - 0.75], [w, 0.3, seat + 1.15], trim, 'interior');
+  addBox('body', [-w, 0.3, seat + 0.95], [w, belt - 0.06, seat + 1.15], trim, 'interior'); addBox('body', [-w, 0.3, seat - 0.85], [w, belt - 0.04, seat - 0.7], trim, 'interior');
+  for (const s of S) { const a = Math.min(s * 0.12, s * 0.6), b = Math.max(s * 0.12, s * 0.6), m = (a + b) / 2; addBox('body', [a, 0.3, seat - 0.2], [b, 0.5, seat + 0.35], trim, 'interior'); addBox('body', [a + 0.02, 0.4, seat - 0.34], [b - 0.02, belt + 0.02, seat - 0.18], trim, 'interior'); addBox('body', [m - 0.12, belt + 0.03, seat - 0.32], [m + 0.12, belt + 0.16, seat - 0.22], trim, 'interior'); }
+  addBox('body', [-0.58, 0.24, front[0]], [0.58, front[2], front[1]], dark, 'bay'); addBox('body', [-0.62, 0.26, rear[0]], [0.62, rear[2], rear[1]], dark, 'bay');
+  if (engine) { addBox('body', [-0.24, front[2], front[0] + 0.12], [0.24, front[2] + 0.05, front[1] - 0.25], metal, 'motor'); for (const s of S) addBox('body', [s * 0.38 - 0.08, front[2], front[0] + 0.2], [s * 0.38 + 0.08, front[2] + 0.035, front[1] - 0.35], metal, 'motor'); }
+}
+/** Машины с неразделённым кузовом: детали вырезаются плоскостями. fix сразу переводит в метры и ставит на землю. */
+const solid = ({ wheelName }) => [
+  {
+    src: 'models/audi_rs7.glb', out: 'car4.glb', tex: 512,
+    fix: [0, 0, -1.225, 0, 0, 1.225, 0, 0, 1.225, 0, 0, 0, 0, 0.0123, -0.0123, 1],
+    // В текстуре задних фонарей вокруг них фотография машины с номером
+    paint: { 0: [{ rect: [0, 0, 1, 0.52], color: [12, 12, 13] }, { rect: [0, 0.78, 1, 1], color: [12, 12, 13] }, { rect: [0.74, 0, 1, 1], color: [12, 12, 13] }] },
+    ratio: (part) => (part.startsWith('wheel') ? 0.6 : 1),
+    classify: ({ name, mat }) => {
+      if (/^(Circle|Plane\.006|Plane\.007)/.test(name)) return null; // эмблемы и надписи
+      if (name.startsWith('Object_4')) return { split: (i) => wheelName(i) };
+      if (['material', 'material_6', 'material_7'].includes(mat)) return { split: (i) => (i.min[1] > 0.88 && i.min[2] > 0.5 && i.max[2] < 0.8 && Math.min(Math.abs(i.min[0]), Math.abs(i.max[0])) > 0.7 ? (i.min[0] > 0 ? 'mirror_l' : 'mirror_r') : 'body') };
+      return 'body';
+    },
+    post: ({ carve, addBox }) => {
+      const lamps = ['material_11', 'Material.001', 'glaaa'], paint = ['material'], rest = ['material', '3.001', 'material_2', 'material_3', 'material_4', 'material_5', 'material_6', 'material_8', 'material_9', 'material_17'].filter((m) => !lamps.includes(m));
+      for (const s of S) { const d = s > 0 ? 'door_l' : 'door_r'; carve('body', d, [side(s, 0.55), above(Y, 0.94), ...range(Z, -0.22, 0.75)], { mats: ['Glass.001'] }); carve('body', d, [side(s, 0.68), ...range(Y, 0.27, 0.965), ...range(Z, -0.12, 0.95)], { mats: paint }); }
+      carve('body', 'hood', [...range(X, -0.8, 0.8), ...range(Z, 0.98, 2.27), (v) => v.p[1] - 0.73 - (2.05 - v.p[2]) * 0.14], { mats: paint });
+      carve('body', 'trunk', [...range(X, -0.6, 0.6), below(Z, -2.02), above(Y, 0.64)], { mats: ['material', 'material_4', 'material_6'] });
+      carve('body', 'bumper_front', [above(Z, 1.9), below(Y, 0.575)], { mats: paint }); carve('body', 'bumper_front', [above(Z, 1.88), below(Y, 0.72)], { mats: rest.slice(1) });
+      carve('body', 'bumper_rear', [below(Z, -1.72), below(Y, 0.62)], { mats: rest });
+      carve('body', 'top', [above(Y, 0.955), below(Z, 1.2)]);
+      guts(addBox, { w: 0.76, belt: 0.95, seat: -0.2, front: [1.1, 2.05, 0.68], rear: [-2.1, -1.3, 0.66] });
+    },
+    matName: (n) => ({ material: 'paint', 'Glass.001': 'glass', material_11: 'taillights', 'Material.001': 'lights' }[n] ?? (n.startsWith('interior') ? 'interior' : undefined)),
+  },
+  {
+    src: 'models/audi_r8.glb', out: 'car5.glb', tex: 512,
+    fix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7.43, 0.64, 0.02, 1],
+    ratio: (part) => (part.startsWith('wheel') ? 0.55 : 0.5), simplify: ['trim', 'rim.002'],
+    classify: ({ name, box }) => {
+      if (/^Plane\.0(0[3-9]|1[0-4])/.test(name)) return wheelName(box);
+      return { split: (i) => (Math.min(Math.abs(i.min[0]), Math.abs(i.max[0])) > 0.74 && i.min[2] > 0.55 && i.max[2] < 0.85 && i.min[1] > 0.7 ? (i.min[0] > 0 ? 'mirror_l' : 'mirror_r') : 'body') };
+    },
+    post: ({ carve, addBox }) => {
+      const dark = ['trim', 'grill'];
+      for (const s of S) { const d = s > 0 ? 'door_l' : 'door_r'; carve('body', d, [side(s, 0.55), above(Y, 0.82), ...range(Z, -0.38, 0.85)], { mats: ['windows'] }); carve('body', d, [side(s, 0.66), ...range(Y, 0.23, 0.88), ...range(Z, -0.4, 0.88)], { mats: ['body'] }); }
+      carve('body', 'hood', [...range(X, -0.78, 0.78), ...range(Z, 0.92, 2.14), (v) => v.p[1] - 0.6 - (2.1 - v.p[2]) * 0.17], { mats: ['body'] });
+      carve('body', 'trunk', [...range(X, -0.56, 0.56), below(Z, -0.6), above(Y, 0.84)], { mats: ['rearGlass', ...dark] }); carve('body', 'trunk', [below(Z, -1.6), above(Y, 0.83)], { mats: ['trim'] });
+      carve('body', 'bumper_front', [above(Z, 1.7), below(Y, 0.52)], { mats: ['body', ...dark] }); carve('body', 'bumper_front', [above(Z, 1.7), below(Y, 0.62), ...range(X, -0.42, 0.42)], { mats: dark });
+      carve('body', 'bumper_rear', [below(Z, -1.78), below(Y, 0.52)], { mats: ['body', 'chrome', ...dark] });
+      carve('body', 'top', [above(Y, 0.87), below(Z, 1.25), above(Z, -1.6)]);
+      guts(addBox, { w: 0.76, belt: 0.86, seat: 0.05, front: [1.2, 1.9, 0.5], rear: [-1.95, -1, 0.6], engine: false });
+    },
+    matName: (n) => ({ body: 'paint', windows: 'glass', rearGlass: 'glass', material: 'lights', headlight: 'lights', rearlight: 'taillights', brakelight: 'taillights' }[n] ?? (n.startsWith('interior') ? 'interior' : undefined)),
   },
 ];
 

@@ -74,9 +74,13 @@ const mini = (label: string, ends: string[], red?: number, icon = false) => canv
   c.fillStyle = '#c3c6ca'; c.font = `600 ${R * (icon ? 0.3 : 0.2)}px Arial, sans-serif`; c.fillText(label, 0, R * 0.8);
 });
 
+export interface Trim { hide: number; thread: number; metal: number }
+const OWN: Trim = { hide: 0x2c2c2f, thread: 0xd0241c, metal: 0x9a9da2 };
+
 export class Cabin3 extends CabinBase {
-  constructor(ears: (THREE.Object3D | undefined)[]) {
-    super(); mats ??= makeMats(); const b = new Build<M3>(mats); this.eyeZ = -2.3; this.wq = new THREE.Quaternion().setFromRotationMatrix(WHEEL);
+  /** trim — цвета отделки: кожа, строчка, металл. Материалы общие, поэтому без trim возвращаются свои цвета Осы */
+  constructor(ears: (THREE.Object3D | undefined)[], trim: Partial<Trim> = {}) {
+    super(); mats ??= makeMats(); const c = { ...OWN, ...trim }; mats.hide.color.set(c.hide); mats.perf.color.set(c.hide).multiplyScalar(1.15); mats.thread.color.set(c.thread); mats.thread.emissive.set(c.thread).multiplyScalar(0.25); mats.satin.color.set(c.metal); const b = new Build<M3>(mats); this.eyeZ = -2.3; this.wq = new THREE.Quaternion().setFromRotationMatrix(WHEEL);
     this.dash(b); this.stack(b); this.console(b); this.seats(b); this.roof(b); this.cluster(); this.pod(b); b.into(this.group);
     this.steering(); this.door(1); this.door(-1); this.outside(ears, 'm8', [-0.379, 0.045, -0.924], [0.973, 0.886, 0.439], 0.006);
   }
