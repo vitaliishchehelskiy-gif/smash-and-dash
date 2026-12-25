@@ -21,7 +21,7 @@ const GROUND: Record<Type, [number, number, number, number]> = {
 
 /* ---------- текстуры ---------- */
 /** Два дерева для дали: слева лиственное, справа ель */
-function treeTexture() {
+export function treeTexture() {
   const r = makeRng(41);
   return canvas(1024, 512, (c) => {
     c.fillStyle = '#3d3226'; c.fillRect(247, 360, 18, 152); c.fillRect(761, 430, 14, 82);
@@ -50,7 +50,7 @@ interface Tree { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; leaf:
 export interface Inst { kind: string; mesh: THREE.InstancedMesh }
 
 /** Плоскости крест-накрест; u0..u1 — кусок текстуры. Нормали вверх, чтобы карточки освещались одинаково */
-function cross(w: number, h: number, n: number, u0 = 0, u1 = 1) {
+export function cross(w: number, h: number, n: number, u0 = 0, u1 = 1) {
   const out = Array.from({ length: n }, (_, i) => { const g = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0).rotateY((i * Math.PI) / n), uv = g.attributes.uv, nor = g.attributes.normal; for (let k = 0; k < uv.count; k++) { uv.setX(k, lerp(u0, u1, uv.getX(k))); nor.setXYZ(k, g.attributes.position.getX(k) / w, 0.8, g.attributes.position.getZ(k) / w); } return g; });
   return join(out);
 }
@@ -65,7 +65,7 @@ function crop(h: number, rep: number) {
 function roof(w: number, d: number, h: number, y: number, c: number) { return paintGeo(new THREE.ExtrudeGeometry(new THREE.Shape([[-d / 2, 0], [0, h], [d / 2, 0], [d / 2, -0.18], [0, h - 0.2], [-d / 2, -0.18]].map(([a, b]) => new THREE.Vector2(a, b))), { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(Math.PI / 2).translate(0, y, 0), c); }
 const gable = (w: number, d: number, h: number, y: number, c: number) => paintGeo(new THREE.ExtrudeGeometry(new THREE.Shape([[-d / 2, 0], [0, h], [d / 2, 0]].map(([a, b]) => new THREE.Vector2(a, b))), { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(Math.PI / 2).translate(0, y, 0), c);
 const windowGeo = (x: number, y: number, z: number, side = false) => side ? [box(0.1, 1.35, 1.15, x, y, z, 0xf1eee4), box(0.14, 1.1, 0.42, x, y, z - 0.25, 0x27353f), box(0.14, 1.1, 0.42, x, y, z + 0.25, 0x27353f)] : [box(1.15, 1.35, 0.1, x, y, z, 0xf1eee4), box(0.42, 1.1, 0.14, x - 0.25, y, z, 0x27353f), box(0.42, 1.1, 0.14, x + 0.25, y, z, 0x27353f)];
-function house(wall: number, top: number, logs: boolean) {
+export function house(wall: number, top: number, logs: boolean) {
   const W = 9, D = 7, out = [box(W + 0.3, 1.6, D + 0.3, 0, -0.4, 0, 0x77716a), box(W, 2.9, D, 0, 1.85, 0, wall), gable(W - 0.05, D, 2.7, 3.3, wall), roof(W + 1, D + 1.3, 3.15, 3.02, top), box(0.75, 2.2, 0.75, 2.2, 5.6, -0.9, 0x8a4f3c), box(0.95, 0.14, 0.95, 2.2, 6.7, -0.9, 0x4a4440)];
   for (const x of [-2.9, 2.9]) out.push(...windowGeo(x, 2, D / 2)); out.push(...windowGeo(-0.9, 2, -D / 2)); for (const s of [-1, 1]) out.push(...windowGeo((s * W) / 2, 2, -1.4, true), ...windowGeo((s * W) / 2, 2, 1.6, true), ...windowGeo((s * W) / 2, 4.5, 0, true));
   out.push(box(1, 2.1, 0.12, 0, 1.45, D / 2 + 0.02, 0x5a3a26), box(2.6, 0.22, 1.7, 0, 0.3, D / 2 + 0.8, 0x8b7a63), paintGeo(new THREE.BoxGeometry(3, 0.1, 2).rotateX(0.24).translate(0, 2.95, D / 2 + 0.85), top)); for (const x of [-1.2, 1.2]) out.push(box(0.12, 2.5, 0.12, x, 1.6, D / 2 + 1.5, 0xe9e4d6));
@@ -85,7 +85,7 @@ function cow() {
   out.push(paintGeo(new THREE.CylinderGeometry(0.17, 0.28, 0.6, 8).rotateX(1.15).translate(0, 1.18, 0.95), b), paintGeo(new THREE.BoxGeometry(0.27, 0.3, 0.52).rotateX(0.35).translate(0, 1.24, 1.32), b), box(0.25, 0.18, 0.12, 0, 1.13, 1.57, 0xc99a8c), box(0.62, 0.07, 0.13, 0, 1.38, 1.14, b));
   for (const x of [-0.24, 0.24]) for (const z of [-0.58, 0.55]) out.push(cyl(0.09, 0.07, 0.75, x, 0.37, z, z > 0 ? w : b, 6)); out.push(paintGeo(new THREE.SphereGeometry(0.17, 7, 5).translate(0, 0.68, -0.4), 0xd9a79a), cyl(0.025, 0.04, 0.75, 0, 0.92, -0.86, b, 4)); return join(out);
 }
-function railGeo() {
+export function railGeo() {
   const y = [0.44, 0.5, 0.56, 0.61, 0.66, 0.72, 0.78], x = [0, -0.055, -0.055, 0, -0.055, -0.055, 0], p: number[] = [];
   for (let i = 0; i < 6; i++) { const a = [x[i], y[i], -2.06], b = [x[i], y[i], 2.06], c = [x[i + 1], y[i + 1], 2.06], d = [x[i + 1], y[i + 1], -2.06]; p.push(...a, ...b, ...c, ...a, ...c, ...d, ...a, ...c, ...b, ...a, ...d, ...c); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((p.length / 3) * 2), 2)); g.computeVertexNormals();
@@ -109,7 +109,7 @@ function wires() {
 }
 
 export class Country {
-  inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = [];
+  readonly extra: THREE.Mesh[] = []; inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = [];
   private roads: THREE.Material[]; private land: THREE.Material; private field: THREE.DataTexture; private cells = new Uint8Array(64 * 4 * 4);
   private seed = 1; private f = { x: 0, z: 0, h: 0, k: 0 };
 
@@ -158,6 +158,7 @@ export class Country {
     for (let i = 0; i < 64; i++) for (let b = 0; b < 4; b++) { const [r, g, bl, a] = GROUND[this.cell(i, b)]; this.cells.set([r * 255, g * 255, bl * 255, a * 255], (b * 64 + i) * 4); }
     this.field.needsUpdate = true;
   }
+  follow(_x: number, _z: number) { /* двигать нечего */ }
   quality(q: number) { for (const c of this.chunks) c.mesh.material = [this.roads[q], this.land]; }
 
   /** Что растёт на участке: i — номер по длине (повтор через 64), b — полоса: дальняя слева, ближняя слева, ближняя справа, дальняя справа */

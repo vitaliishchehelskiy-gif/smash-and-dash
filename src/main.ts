@@ -118,7 +118,7 @@ async function openTab(c: Cat) { await toMenu(); tune = c; const id = mine().tun
 async function toMenu() { tune = ''; tryId = ''; fx.clear(); await setCar(CARS[gIndex].id); ui.tuning(CARS[gIndex].id, save); }
 function setPlate(text: string) { const o = mine(); if (!o || tune !== 'plate') return; o.tune.plate = cleanPlate(text).trim(); store(save); view.tune(o.tune, o.color, view.rim); }
 function startRun() {
-  const seed = (Math.random() * 1e9) | 0, road = new Road(makeRng(seed));
+  const seed = (Math.random() * 1e9) | 0, road = new Road(makeRng(seed), save.map === 2);
   sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0);
   world.setRoad(road, seed); view.repair(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best;
   shake = 0; stand = 0; acc = 0; pitch = roll = 0; susp.pv = susp.rv = susp.y = susp.yv = 0; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
@@ -163,7 +163,7 @@ async function action(a: string) {
       case 'color': { const id = CARS[gIndex].id, o = save.owned[id]; if (!o) { view.setColor(+v); break; } o.color = +v; store(save); if (tune !== null) await fitItem(tryId); else { view.tune(o.tune, o.color, view.rim); ui.garage(gIndex, save); } break; }
       case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save); break; }
       case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save); break; }
-      case 'map': save.map = v === '1' ? 1 : 0; store(save); applyMap(); ui.garage(gIndex, save); break;
+      case 'map': save.map = v === '1' ? 1 : v === '2' ? 2 : 0; store(save); applyMap(); ui.garage(gIndex, save); break;
       case 'tune': if (mine()) await toMenu(); break;
       case 'tab': if (tune === '' && CATS.some((c) => c.id === v)) await openTab(v as Cat); break;
       case 'item': if (tune) void fitItem(v ?? ''); break; // диски догружаются в фоне, «Купить» работает сразу
@@ -186,11 +186,13 @@ function back() { if (dialog === 'credits') { dialog = 'settings'; ui.settings(s
 function escape() { if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
+/** Дымка прячет край мира; на серпантине дорога петляет, поэтому край ближе */
+const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality === 0 ? 255 : save.map === 2 ? 340 : 370; };
 const skies: ReturnType<typeof makeSky>[] = [];
 /** Город или загород: своё небо, отражения и окружение */
 function applyMap() {
-  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m === 1)); env = sky.env; scene.background = sky.background; scene.environment = save.quality ? env : null;
-  world.setMap(m); world.setRoad(garageRoad, 4);
+  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = sky.background; scene.environment = save.quality ? env : null;
+  world.setMap(m); world.setRoad((garageRoad = new Road(makeRng(4), m === 2)), 4); fogFar();
 }
 function applyQuality() {
   const q = save.quality;
@@ -198,7 +200,7 @@ function applyQuality() {
   scene.environment = q === 0 ? null : env; renderer.shadowMap.enabled = q > 0; world.quality(q); traffic.quality(q);
   scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
   if (q === 2 && !post) post = new Post(renderer, scene, camera);
-  (scene.fog as THREE.Fog).far = q === 0 ? 255 : 370;
+  fogFar();
   if (sim && mode !== 'load') world.setRoad(mode === 'garage' ? garageRoad : sim.road, world.seed);
   resize();
 }
@@ -226,7 +228,7 @@ function drawCracks() {
   }
 }
 
-const garageRoad = new Road(makeRng(4));
+let garageRoad = new Road(makeRng(4));
 const F: Frame = { x: 0, z: 0, h: 0, k: 0 }, F2: Frame = { x: 0, z: 0, h: 0, k: 0 }, vel = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qRoot = new THREE.Quaternion(), qCam = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), right = new THREE.Vector3();
 let camYaw = 0, camSide = 0, fov = 70, shake = 0, stand = 0, acc = 0, last = 0, pitch = 0, roll = 0, bump = 0, smokeT = 0;
 let gasWas = 0, popT = 0;

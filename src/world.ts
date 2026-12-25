@@ -4,6 +4,7 @@ import { ROAD_HALF } from './config.ts';
 import { makeRng } from './rng.ts';
 import type { Road } from './road.ts';
 import { Country } from './country.ts';
+import { Mountain } from './mountain.ts';
 import { asphaltN, asphaltR, canvas, data, extend, grassTexture, gray, noise, normalMap, roadTexture, type Patch, type Slot } from './surface.ts';
 import { facadeExtras, Life, paintGeo, props, sway } from './city.ts';
 
@@ -98,10 +99,10 @@ const roadLite: Patch = [
   ['normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));'], roadPatch[3]];
 const walkPatch: Patch = [['map_fragment', 'diffuseColor.rgb *= mix(.62, .98, ns(vW.xz * .21) * .6 + ns(vW.xz * 1.1) * .4);'], ['aomap_fragment', 'reflectedLight.indirectDiffuse *= .8;']];
 
-/** Небо рисуется один раз в текстуру: фон и отражения на кузове. land — за городом: на горизонте холмы, в отражениях нет домов */
-export function makeSky(renderer: THREE.WebGLRenderer, land = false) {
+/** Небо рисуется один раз в текстуру: фон и отражения на кузове. land — за городом: на горизонте холмы, в отражениях нет домов. land = 2 — снежные горы */
+export function makeSky(renderer: THREE.WebGLRenderer, land = 0) {
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: SUN }, haze: { value: HAZE }, city: { value: 0 }, land: { value: +land } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: SUN }, haze: { value: HAZE }, city: { value: 0 }, land: { value: land } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
     fragmentShader: `varying vec3 d; uniform vec3 sun, haze; uniform float city, land;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -113,8 +114,11 @@ export function makeSky(renderer: THREE.WebGLRenderer, land = false) {
         c=mix(c, mix(vec3(.6,.65,.76), vec3(1.3,1.2,1.08), smoothstep(.45,.85,f+.1+.25*max(dot(v,sun),0.))), k*.92);
         float s=max(dot(v,sun),0.); c+=vec3(1.,.78,.46)*(pow(s,900.)*9.+pow(s,60.)*.35+pow(s,7.)*.3);
         if(city>.5 && v.y>=0.){ float a=atan(v.x,v.z)*5.5, id=floor(a), top=(.1+.16*h(vec2(id,3.)))*mix(1.,3.1,smoothstep(.35,.8,abs(v.x))); if(y<top){ vec2 w=vec2(fract(a)*7., y*46.); float win=step(.35,fract(w.x))*step(.45,fract(w.y)); c=mix(mix(vec3(.30,.22,.18),vec3(.30,.31,.35),h(vec2(id,9.))), vec3(.5,.57,.64), win*.5)*mix(.32,.85,smoothstep(0.,.45,y)); } }
-        if(land>.5 && v.y>=0.) for(int i=0;i<3;i++){ float q=float(i), a=atan(v.x,v.z), t=(.085-.024*q)*(.35+.65*n(vec2(sin(a),cos(a))*(2.2+q*1.7)+q*9.)+.12*n(vec2(sin(a),cos(a))*(11.+q*9.))); c=mix(c, mix(haze*.93, vec3(.36,.45,.42), .22+.2*q), smoothstep(t+.0016,t-.0016,y)); }
-        if(v.y<0.) c=mix(haze*mix(1.,.35,city), mix(vec3(.11,.11,.12), vec3(.1,.13,.05), land), smoothstep(0.,-.12,v.y));
+        if(land>1.5 && v.y>=0.) for(int i=0;i<4;i++){ float q=float(i), a=atan(v.x,v.z); vec2 b=vec2(sin(a),cos(a)); float r=0., am=.5; vec2 g=b*(2.6+q*1.3)+q*11.; for(int j=0;j<6;j++){ r+=am*(1.-abs(n(g)*2.-1.)); g=g*2.1+3.7; am*=.5; }
+          float t=(.33-.075*q)*(r*r*1.25-.12); vec2 sp=vec2(a*(9.+q*2.),y*30.); float rough=fbm(sp*2.3), snow=smoothstep(.0,.05,y-.085+.07*(rough-.5)-.012*q), lit=.55+.75*smoothstep(.35,.65,fbm(vec2(a*16.+y*26.+q*5.,y*9.)));
+          vec3 m=mix(vec3(.2,.25,.27),vec3(.98,.98,1.02),snow)*lit; c=mix(c, mix(m,haze,.62-.14*q+.25*smoothstep(.09,0.,y)), smoothstep(t+.0014,t-.0014,y)); }
+        else if(land>.5 && v.y>=0.) for(int i=0;i<3;i++){ float q=float(i), a=atan(v.x,v.z), t=(.085-.024*q)*(.35+.65*n(vec2(sin(a),cos(a))*(2.2+q*1.7)+q*9.)+.12*n(vec2(sin(a),cos(a))*(11.+q*9.))); c=mix(c, mix(haze*.93, vec3(.36,.45,.42), .22+.2*q), smoothstep(t+.0016,t-.0016,y)); }
+        if(v.y<0.) c=mix(haze*mix(1.,.35,city), mix(vec3(.11,.11,.12), land>1.5 ? vec3(.15,.145,.13) : vec3(.1,.13,.05), min(land,1.)), smoothstep(0.,-.12,v.y));
         gl_FragColor=vec4(c,1.); }`,
   });
   const s = new THREE.Scene(), box = new THREE.Mesh(new THREE.SphereGeometry(5, 48, 24), mat); s.add(box);
@@ -138,25 +142,25 @@ export class World {
   private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: THREE.Material; low: THREE.Material }[] = [];
   private dir = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
   private ground: THREE.Material[] = []; private grounds: THREE.Material[][] = [];
-  private land?: Country; private map = 0; private q = 2; private makeLand!: () => Country;
+  private lands: (Country | Mountain | undefined)[] = []; private get land() { return this.lands[this.map]; } private map = 0; private q = 2; private makeLand!: (map: number) => Country | Mountain;
   life: Life; seed = 1; count = N; private near = 6;
   /** 0 — без теней и рельефа, 1 — тени 1024, 2 — тени 2048 */
   quality(q: number) {
-    this.q = q; this.land?.quality(q); this.count = q === 0 ? 8 : N; this.near = [3, 5, 6][q]; this.first = -99; this.hemi.intensity = q === 0 ? 1.9 : 0.85;
+    this.q = q; for (const l of this.lands) l?.quality(q); this.count = q === 0 ? 8 : N; this.near = [3, 5, 6][q]; this.first = -99; this.hemi.intensity = q === 0 ? 1.9 : 0.85;
     this.sun.castShadow = q > 0; const m = q > 1 ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== m) { this.sun.shadow.mapSize.set(m, m); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     for (const w of this.swap) w.mesh.material = q > 1 ? w.std : w.low;
     [this.ground[0], this.ground[1]] = this.grounds[q]; for (const c of this.chunks) c.mesh.material = this.ground;
   }
-  /** 0 — город, 1 — за городом. Загородная карта строится при первом выборе. После смены нужен setRoad */
+  /** 0 — город, 1 — за городом, 2 — серпантин. Карта строится при первом выборе. После смены нужен setRoad */
   setMap(map: number) {
-    this.map = map; if (map && !this.land) { this.land = this.makeLand(); this.land.quality(this.q); }
-    const on = new Set((map ? this.land! : this).inst.map((i) => i.mesh)); for (const i of [...this.inst, ...(this.land?.inst ?? [])]) i.mesh.visible = on.has(i.mesh);
-    for (const c of this.chunks) c.mesh.visible = !map; for (const c of this.land?.chunks ?? []) c.mesh.visible = !!map;
-    this.hemi.groundColor.set(map ? 0x77735c : 0x6b6258); this.hemi.color.set(map ? 0xc4d8f2 : 0xbfd0ea); this.first = -99;
+    this.map = map; if (map && !this.land) { this.lands[map] = this.makeLand(map); this.land!.quality(this.q); }
+    const on = new Set((map ? this.land! : this).inst.map((i) => i.mesh)); for (const i of [...this.inst, ...this.lands.flatMap((l) => l?.inst ?? [])]) i.mesh.visible = on.has(i.mesh);
+    for (const c of this.chunks) c.mesh.visible = !map; this.lands.forEach((l, i) => { for (const c of l?.chunks ?? []) c.mesh.visible = i === map; for (const e of l?.extra ?? []) e.visible = i === map; });
+    this.hemi.groundColor.set(map === 2 ? 0x7d766b : map ? 0x77735c : 0x6b6258); this.hemi.color.set(map ? 0xc4d8f2 : 0xbfd0ea); this.first = -99;
   }
   /** Карта теней едет за машиной с шагом в тексель, чтобы края не дрожали */
   light(x: number, z: number, h: number) { // солнце держится почти за спиной и в поворотах, иначе дома закрывают всю улицу
-    const f = 24, st = 92 / this.sun.shadow.mapSize.x;
+    this.land?.follow(x, z); const f = 24, st = 92 / this.sun.shadow.mapSize.x;
     const t = this.sun.target.position.set(x + Math.sin(h) * f, 0, z - Math.cos(h) * f); t.x = Math.round(t.x / st / 8) * st * 8; t.z = Math.round(t.z / st / 8) * st * 8;
     this.sun.position.copy(t).addScaledVector(this.dir.copy(SUN).applyAxisAngle(this.up, -h), 95);
   }
@@ -219,10 +223,10 @@ export class World {
     const pole = new THREE.CylinderGeometry(0.05, 0.05, 1.2, 5).translate(0, 0.5, 0); single('pole', pole, new THREE.MeshLambertMaterial({ color: 0x777d85 }), N * 5);
     for (const p of props()) { const im = new THREE.InstancedMesh(p.geo, p.mat, p.n); im.frustumCulled = false; im.castShadow = !!p.shadow; im.receiveShadow = !(p.mat as THREE.MeshBasicMaterial).isMeshBasicMaterial; if (p.tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind: p.kind, mesh: im }); }
     this.life = new Life(this.group);
-    this.makeLand = () => new Country(this.group, N, { trunk, crown, leaf }, this.inst.filter((i) => /^(sign|pole|ad\d)$/.test(i.kind)));
+    this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad\d)$/.test(i.kind)); return map === 2 ? new Mountain(this.group, N + 3, { crown, leaf }, shared, HAZE) : new Country(this.group, N, { trunk, crown, leaf }, shared); };
   }
 
-  setRoad(road: Road, seed: number) { this.road = road; this.seed = seed; this.first = -99; this.slots.clear(); this.chunks.forEach((c) => (c.idx = -999)); this.land?.set(seed); this.life.reset(); }
+  setRoad(road: Road, seed: number) { this.road = road; this.seed = seed; this.first = -99; this.slots.clear(); this.chunks.forEach((c) => (c.idx = -999)); for (const l of this.lands) l?.set(seed); this.life.reset(); }
 
   // Поперечный профиль: дорога | бордюр, тротуар | трава
   private static P: [number, number, number][] = [[-60, 0.1, 0], [-13.4, 0.16, 1], [-13.4, 0.16, 0], [-ROAD_HALF - 0.35, 0.16, 1.5], [-ROAD_HALF - 0.1, 0.16, 1.56], [-ROAD_HALF, 0, 1.6], [-ROAD_HALF, 0, 0], [ROAD_HALF, 0, 1], [ROAD_HALF, 0, 0], [ROAD_HALF + 0.1, 0.16, 0.05], [ROAD_HALF + 0.35, 0.16, 0.1], [13.4, 0.16, 1.6], [13.4, 0.16, 0], [60, 0.1, 1]];
@@ -282,9 +286,10 @@ export class World {
   update(s: number) {
     const first = Math.floor(s / CH) - 1;
     if (first === this.first) return;
-    this.first = first; const land = this.map ? this.land : undefined, chunks = land?.chunks ?? this.chunks, inst = land?.inst ?? this.inst;
-    for (let i = first; i < first + N; i++) { const c = chunks[((i % N) + N) % N]; if (c.idx !== i) { c.idx = i; if (land) land.fill(c.mesh, i, this.road); else this.fill(c.mesh, i); } c.mesh.visible = i < first + this.count; }
-    for (const k of this.slots.keys()) if (k < first || k >= first + N) this.slots.delete(k);
+    this.first = first; const land = this.land, chunks = land?.chunks ?? this.chunks, inst = land?.inst ?? this.inst;
+    const n = chunks.length, count = this.count + n - N; // на серпантине куски длиннее видны поперёк, их больше
+    for (let i = first; i < first + n; i++) { const c = chunks[((i % n) + n) % n]; if (c.idx !== i) { c.idx = i; if (land) land.fill(c.mesh, i, this.road); else this.fill(c.mesh, i); } c.mesh.visible = i < first + count; }
+    for (const k of this.slots.keys()) if (k < first || k >= first + n) this.slots.delete(k);
     const cnt: Record<string, number> = {}, m = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
     const put = (kind: string, s0: number, d: number, ry: number, sc: number, tint?: number, y = 0, to?: number) => {
       const f = this.road.at(s0, this.f), n = (cnt[kind] = (cnt[kind] ?? -1) + 1);
@@ -293,7 +298,7 @@ export class World {
       m.compose(P, q, S);
       for (const i of inst) if (i.kind === kind && n < i.mesh.instanceMatrix.count) { i.mesh.setMatrixAt(n, m); if (tint !== undefined && i.mesh.instanceColor) i.mesh.setColorAt(n, col.set(tint)); }
     };
-    for (let i = first; i < first + this.count; i++) {
+    for (let i = first; i < first + count; i++) {
       if (!this.slots.has(i)) this.slots.set(i, land ? land.plan(i) : this.plan(i));
       for (const o of this.slots.get(i)!) if (!o.near || i < first + this.near) put(o.kind, o.s, o.d, o.ry, o.sc, o.tint, o.y, o.to);
       for (let k = 0; k < 4; k++) { const ss = (i + k / 4) * CH, c = this.road.at(ss, this.f).k; if (Math.abs(c) > 0.0022 && (land || !(this.cross(i) && k < 2))) { put('sign', ss, -Math.sign(c) * 8.4, c > 0 ? 0 : Math.PI, 1); put('pole', ss, -Math.sign(c) * 8.4, 0, 1); } }
