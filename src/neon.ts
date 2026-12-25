@@ -6,9 +6,9 @@ const LIGHT = `uniform vec3 uNc; uniform mat4 uNi; uniform vec2 uNr; uniform flo
   vec3 nCol(vec2 p) { if (uNt < 0.) return uNc; vec3 c = .5 + .5 * cos(6.2832 * (atan(p.x, p.y * .5) / 6.2832 + uNt - vec3(0., .333, .667))); return uNc * c * c / (.3 + .7 * max(c.r, max(c.g, c.b))); }
   float nLine(float d, float t, float hl, float h) { float D = d * d + h * h, a = hl - t, b = hl + t; return h / D * (a / sqrt(D + a * a) + b / sqrt(D + b * b)); }
   float nRing(vec2 p, float h) { return nLine(p.x - uNr.x, p.y, uNr.y * .78, h) + nLine(p.x + uNr.x, p.y, uNr.y * .78, h) + .8 * (nLine(p.y - uNr.y, p.x, uNr.x * .72, h) + nLine(p.y + uNr.y, p.x, uNr.x * .72, h)); }
-  float nGlow(vec2 p) { return nRing(p, .17) * .075 + nRing(p, .5) * .075; }
+  float nGlow(vec2 p) { return nRing(p, .13) * .05 + nRing(p, .3) * .022; }
 `;
-const REACH = 2.1;
+const REACH = 1.3;
 
 export class Neon {
   mesh: THREE.Mesh;
@@ -27,7 +27,7 @@ export class Neon {
           float fw = max(fwidth(vW.x), fwidth(vW.z)), grain = mix(1., .62 + .76 * ns(vW.xz * 85.), 1. - smoothstep(.004, .02, fw)) * (.86 + .28 * ns(vW.xz * 2.3)); // зерно асфальта
           vec3 v = normalize(vL - vC), r = vec3(v.x, -v.y, v.z); float fr = .05 + .6 * pow(1. - clamp(r.y, 0., 1.), 4.);
           float s = streak(vec2(uNr.x - p.x, .16), r.xy, p.y, uNr.y * .78) + streak(vec2(-uNr.x - p.x, .16), r.xy, p.y, uNr.y * .78) + streak(vec2(uNr.y - p.y, .16), r.zy, p.x, uNr.x * .72) + streak(vec2(-uNr.y - p.y, .16), r.zy, p.x, uNr.x * .72);
-          float k = g * grain + s * fr * .8 * e.x * e.y * grain; vec3 nc = nCol(p), c = nc * k; c += dot(nc, vec3(.33)) * .1 * max(0., k - 1.2); // у самой трубки свет почти белый
+          float k = g * grain + s * fr * .35 * e.x * e.y * grain; vec3 nc = nCol(p), c = nc * k; c += dot(nc, vec3(.33)) * .1 * max(0., k - 1.2); // у самой трубки свет почти белый
           #ifdef TONE_MAPPING
           c = c * c / (c + .55) * .62; // без пост-обработки цвета складываются уже после гаммы: слабый свет надо гасить, иначе пятно плоское
           #endif
@@ -39,8 +39,8 @@ export class Neon {
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(w + REACH * 2, l + REACH * 2).rotateX(-Math.PI / 2), m); this.mesh.position.y = 0.03; this.mesh.renderOrder = 2;
   }
   /** Цвета выравниваются по яркости: иначе зелёный слепит, а синий еле виден */
-  color(r: number, g: number, b: number) { const m = Math.min(r, g, b) * 0.6; r -= m; g -= m; b -= m; const k = 1.95 * (0.33 / Math.max(0.05, r * 0.21 + g * 0.72 + b * 0.07)) ** 0.42; U.uNc.value.setRGB(r * k, g * k, b * k); U.uNt.value = -1; }
-  rainbow(t = performance.now()) { U.uNc.value.setRGB(2.1, 1.6, 2.4); U.uNt.value = (t / 3500) % 1; }
+  color(r: number, g: number, b: number) { const m = Math.min(r, g, b) * 0.6; r -= m; g -= m; b -= m; const k = 1.35 * (0.33 / Math.max(0.05, r * 0.21 + g * 0.72 + b * 0.07)) ** 0.42; U.uNc.value.setRGB(r * k, g * k, b * k); U.uNt.value = -1; }
+  rainbow(t = performance.now()) { U.uNc.value.setRGB(1.45, 1.1, 1.65); U.uNt.value = (t / 3500) % 1; }
   update(root: THREE.Object3D) { root.updateWorldMatrix(true, false); U.uNi.value.copy(root.matrixWorld).invert(); }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); U.uNc.value.setRGB(0, 0, 0); }
 }
