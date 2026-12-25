@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Cabin, type CabinBase, type CabinState } from './interior.ts';
 import { Cabin3 } from './interior3.ts';
+import { Cabin4 } from './interior4.ts';
+import { Cabin5 } from './interior5.ts';
 import { Cabin30 } from './interior30.ts';
 import { CARS, TRAFFIC, type CarDef } from './config.ts';
 
@@ -72,9 +74,10 @@ export class CarView {
   /** Подробный салон строится при первом взгляде изнутри и заменяет штатную заглушку модели */
   private makeCabin() {
     const id = this.def.id, shell: THREE.Mesh[] = [], old: THREE.Mesh[] = [], inv = new THREE.Matrix4(); this.chassis.updateWorldMatrix(true, true); inv.copy(this.chassis.matrixWorld).invert();
-    if (this.def.fit) { // салон Осы, посаженный в другой кузов: крыша со стойками и заглушка изнутри не нужны
+    const ears = ['mirror_l', 'mirror_r', 'door_l', 'door_r'].map((n) => this.parts.get(n));
+    if (this.def.fit) { // салон на основе Осы, посаженный в другой кузов: крыша со стойками и заглушка изнутри не нужны
       for (const [n, o] of this.parts) o.traverse((q) => { const m = q as THREE.Mesh; if (m.isMesh && (n === 'top' || (m.material as THREE.Material).name === 'interior')) this.stock.push(m); });
-      this.cabin = new Cabin3([], this.def.fit.trim); this.cabin.group.position.set(0, this.def.fit.y, this.def.fit.z); this.chassis.add(this.cabin.group); return;
+      this.cabin = id === 'car4' ? new Cabin4(ears) : new Cabin5(ears); this.cabin.group.position.set(0, this.def.fit.y, this.def.fit.z); this.chassis.add(this.cabin.group); return;
     }
     const hide = id === 'car2' ? ['interior'] : ['interior', 'm7', 'm8', 'm9'];
     for (const [n, o] of this.parts) o.traverse((q) => {
@@ -84,7 +87,6 @@ export class CarView {
     });
     // У Кирпича режем старую обшивку, у Осы — каркас безопасности и подторпедник
     old.forEach((m) => this.cut(m, inv, id === 'car2' ? (v) => Math.abs(v.x) < 0.662 && v.y > 0.24 && v.y < (v.z > 0.4 ? 0.955 : 0.912) && v.z > -1.2 && v.z < 0.93 : (v) => v.z < 0.83 && v.z > -1.4));
-    const ears = ['mirror_l', 'mirror_r', 'door_l', 'door_r'].map((n) => this.parts.get(n));
     this.cabin = id === 'car3' ? new Cabin3(ears) : id === 'car2' ? new Cabin30(ears) : new Cabin(shell, (m) => new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); this.chassis.add(this.cabin!.group);
   }
   /** Отделяет от детали старую обшивку, чтобы прятать её вместе с остальной заглушкой */
