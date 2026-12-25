@@ -163,7 +163,7 @@ export abstract class CabinBase {
       }
     }
   }
-  private side: THREE.Mesh[] = [];
+  protected side: THREE.Mesh[] = [];
   constructor() {
     this.rt.texture.wrapS = THREE.RepeatWrapping; this.rt.texture.repeat.x = -1;
     const e = document.createElement('canvas'); e.width = 64; e.height = 80; this.gearC = e.getContext('2d')!; this.gearT = new THREE.CanvasTexture(e); this.gearT.colorSpace = THREE.SRGBColorSpace;

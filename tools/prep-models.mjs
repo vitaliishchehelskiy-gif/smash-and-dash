@@ -7,6 +7,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
+import { slice } from './slice.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.join(root, 'public', 'models');
@@ -161,7 +162,16 @@ async function build(cfg) {
     const acc = (t, arr) => doc.createAccessor().setType(t).setArray(arr).setBuffer(buffer);
     put(part, doc.createPrimitive().setAttribute('POSITION', acc('VEC3', new Float32Array(P))).setAttribute('NORMAL', acc('VEC3', new Float32Array(N))).setIndices(acc('SCALAR', new Uint32Array(I))).setMaterial(boxMats.get(mk)));
   };
-  cfg.post?.({ parts, subsetBy, addBox });
+  /** Переносит область [условия] из детали from в деталь to; mats — какие материалы резать */
+  const carve = (from, to, tests, { mats } = {}) => {
+    const rest = [];
+    for (const p of parts.get(from) ?? []) {
+      if (mats && !mats.includes(p.getMaterial()?.getName())) { rest.push(p); continue; }
+      const [a, b] = slice(doc, p, tests); if (a) put(to, a); if (b) rest.push(b);
+    }
+    parts.set(from, rest);
+  };
+  cfg.post?.({ parts, subsetBy, addBox, carve });
   const frontZ = cfg.unsteer && ['l', 'r'].reduce((a, s) => a + mid(primBox(parts.get('wheel_f' + s)[0]), 2) / 2, 0);
   if (cfg.unsteer) for (const s of ['l', 'r']) { // передние колёса в исходнике повёрнуты: берём копии задних
     const pb = (n) => { const b = box(); parts.get(n).forEach((p) => { const q = primBox(p); grow(b, q.min); grow(b, q.max); }); return b; };
@@ -211,7 +221,7 @@ async function build(cfg) {
   for (const e of doc.getRoot().listExtensionsUsed()) if (e.extensionName !== 'KHR_texture_transform') e.dispose();
 
   await doc.transform(resample(), dedup(), prune(), weld());
-  for (const m of doc.getRoot().listMeshes()) { const r = cfg.ratio?.(m.getName()) ?? 1; if (r < 1) for (const p of m.listPrimitives()) if (triCount(p) > 60) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: r, error: cfg.error ?? 0.004 }); }
+  for (const m of doc.getRoot().listMeshes()) { const r = cfg.ratio?.(m.getName()) ?? 1; for (const p of m.listPrimitives()) if (r < 1 && triCount(p) > 60 && (!cfg.simplify || cfg.simplify.includes(p.getMaterial()?.getName()))) simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: r, error: cfg.error ?? 0.004 }); }
   const paintTex = cfg.neutral && doc.getRoot().listMaterials().find((m) => m.getName() === cfg.neutral)?.getBaseColorTexture();
   for (const t of doc.getRoot().listTextures()) {
     if (t === paintTex) await neutralize(t);

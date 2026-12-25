@@ -1,6 +1,7 @@
 import { CARS, CREDITS, UPGRADES, UPGRADE_MAX, upgradeCost } from './config.ts';
 import { lang, num, t, type Key } from './i18n.ts';
 import { ART, DEFS, WHEEL } from './controls.ts';
+import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item } from './parts.ts';
 import type { Save } from './save.ts';
 
 const S = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -71,14 +72,39 @@ export class UI {
     this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="row"><span>${t('quality')}</span>${seg('q', s.quality, [t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div><div class="row"><span>${t('shake')}</span>${seg('shake', s.shake ? 0 : 1, [t('on'), t('off')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div><div class="row"><span>${t('vib')}</span>${seg('vib', s.vib ? 0 : 1, [t('on'), t('off')])}</div>` : ''}${btn('credits', t('credits'), 'dark')}${btn('back', t('back'))}</div></div>`;
   }
   credits() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(38em,94vw)"><h1>${t('credits')}</h1>${CREDITS.map((c) => `<div class="cred"><b>${c.title}</b> — ${c.author}<br>${c.license} · ${c.src}</div>`).join('')}<div class="cred">${t('creditsNote')}<br>CC BY 4.0: creativecommons.org/licenses/by/4.0</div>${btn('back', t('back'))}</div></div>`; }
+  private bar2(s: Save) { return `<div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div><div class="turn">${t('turn')}</div>`; }
+  /** Список разделов тюнинга; под названием — что стоит сейчас */
+  tuning(car: string, s: Save) {
+    const o = s.owned[car].tune, now = (c: CatDef) => { if (c.id === 'plate') return o.plate || PLATES[car]; const i = c.items.find((x) => x.id === o.t[c.id]); return i ? i.name[lang()] : t('stock'); };
+    this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${t('tune')}</b></div><div class="cats scroll">${CATS.map((c) => `<button class="catb ${o.t[c.id] || (c.id === 'plate' && o.plate) ? 'has' : ''}" data-a="tab:${c.id}"><b>${c.name[lang()]}</b><small>${now(c)}</small></button>`).join('')}</div></div>${this.bar2(s)}<div class="go">${btn('tuneback', t('done'), 'big')}</div></div>`;
+  }
+  /** Раздел тюнинга; id — что сейчас на машине, пустая строка — заводское */
+  tab(car: string, s: Save, c: Cat, id: string) {
+    const d = cat(c), own = s.owned[car], has = (k: string) => !k || s.parts.includes(c + ':' + k), r = d.items.find((x) => x.id === id), have = has(id), old = this.main.querySelector<HTMLElement>('.scroll[data-c="' + c + '"]'), top = old?.scrollTop ?? 0, sw = d.items[0].css && c !== 'rim', kind = c === 'rim' ? 'rims' : sw ? 'rims hues' : 'opts';
+    const cell = (k: string, inner: string, label: string, price = 0) => `<button class="${kind === 'opts' ? 'opt' : 'rim'} ${k === id ? 'on' : ''}" data-a="item:${k}" aria-label="${label}">${inner}${!has(k) ? `<small>${num(price)}</small>` : kind === 'opts' && k ? '<small class="ok">✓</small>' : ''}</button>`;
+    const items = d.items.filter((x) => !x.not?.includes(car)), i0 = (x: Item) => d.items.indexOf(x), body = (x: Item) => (c === 'rim' ? `<i style="background-position:${((i0(x) % 5) / 4) * 100}% ${(Math.floor(i0(x) / 5) / 3) * 100}%"></i>` : sw ? `<u style="background:${x.css}"></u>` : `<span>${x.name[lang()]}</span>`);
+    const def = CARS.find((x) => x.id === car)!, dots = c === 'paint' ? [...def.colors, ...EXTRA].map((x, k) => `<button data-a="color:${k}" class="${own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`) : d.colors && r ? d.colors.map((x, k) => (x === 'body' || c === 'wing' || c === 'hood' || c === 'kit') ? `<button data-a="itemcolor:${k}" class="skin ${(own.tune.c[c] ?? 0) === k ? 'on' : ''}">${t(('skin' + k) as Key)}</button>` : `<button data-a="itemcolor:${k}" class="${(own.tune.c[c] ?? 0) === k ? 'on' : ''}" style="background:${x}" aria-label="${t('finish')} ${k + 1}"></button>`) : [];
+    const note = c === 'cal' && !own.tune.t.rim && (car === 'car2' || car === 'car3') ? t('calHint') : c === 'flame' || c === 'smoke' ? t('fxHint') : '';
+    this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${d.name[lang()]}</b>${sw ? `<small>${r ? r.name[lang()] : t('stock')}</small>` : c === 'rim' ? `<small>${r ? r.name[lang()] : t('stock')}</small>` : ''}</div>
+      <div class="${kind} scroll" data-c="${c}">${cell('', kind === 'opts' ? `<span>${t('stock')}</span>` : `<em>${t('stock')}</em>`, t('stock'))}${items.map((x) => cell(x.id, body(x), x.name[lang()], x.price)).join('')}</div>
+      ${dots.length ? `<div class="sw fin">${dots.join('')}</div>` : ''}${note ? `<div class="note">${note}</div>` : ''}</div>${this.bar2(s)}
+      <div class="go">${have ? btn('tuneback', t('done'), 'big') : btn('tuneback', t('back'), 'dark') + btn('itembuy', coin + num(r!.price), 'big ' + (s.coins >= r!.price ? 'green' : 'no'))}</div></div>`;
+    if (old) this.main.querySelector('.scroll')!.scrollTop = top; else this.main.querySelector('.scroll .on')?.scrollIntoView({ block: 'nearest' });
+  }
+  /** Свой номер: печатается сразу на машину */
+  plate(s: Save, car: string, on: (v: string) => void) {
+    const cur = s.owned[car].tune.plate;
+    this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${cat('plate').name[lang()]}</b></div><input class="plate" maxlength="8" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="${PLATES[car]}" value="${cur}" aria-label="${t('plateHint')}"><div class="note">${t('plateHint')}</div>${cur ? `<div>${btn('platereset', t('reset'), 'dark')}</div>` : ''}</div>${this.bar2(s)}<div class="go">${btn('tuneback', t('done'), 'big')}</div></div>`;
+    const el = this.main.querySelector('input')!; el.addEventListener('input', () => { const v = cleanPlate(el.value); if (v !== el.value) el.value = v; on(v); });
+  }
   garage(i: number, s: Save) {
     const c = CARS[i], own = s.owned[c.id], up = own?.up ?? { handling: 0, nitro: 0, armor: 0 }, st = (k: Key, v: number, col: string) => `<div class="p"><small>${t(k)}</small>${bar(Math.round(v), 10, col)}</div>`;
     this.main.innerHTML = `<div class="gar"><div class="gl"><div class="name"><i>${c.cls}</i><b>${c.name[lang()]}</b></div>
-      <div class="stats">${st('speed', 6 + (c.speed - 1) * 50, '#37b6ff')}${st('handling', c.lat - 4 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
+      <div class="stats">${st('speed', 5 + (c.speed - 1) * 57, '#37b6ff')}${st('handling', c.lat - 4 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
       <div class="sw">${c.colors.map((x, k) => `<button data-a="color:${k}" class="${own && own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`).join('')}</div>
       ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="p" style="padding:.7em 1em"><span style="display:block">${t('buyFirst')}</span></div>`}</div>
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>
-      <div class="go">${own ? btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div>`;
+      <div class="go">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div>`;
   }
 }

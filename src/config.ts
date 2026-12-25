@@ -35,7 +35,7 @@ export interface CarDef {
   /** масса кг, сцепление шин вдоль и вбок, мощность на колёсах Вт, от центра масс до передней и задней оси м, высота центра масс м */
   kg: number; mu: number; side: number; power: number; axles: [number, number]; cg: number;
   half: [number, number]; // полуширина, полудлина
-  eye: [number, number, number]; /** z камеры в портрете: впереди кромки крыши, чтобы она не закрывала дорогу */ pz: number; pitch: number; /** подробный салон */ cabin?: boolean;
+  eye: [number, number, number]; /** z камеры в портрете: впереди кромки крыши, чтобы она не закрывала дорогу */ pz: number; pitch: number; /** подробный салон */ cabin?: boolean; /** сдвиг салона под этот кузов */ fit?: { y: number; z: number };
   colors: string[]; metal: number;
 }
 
@@ -46,6 +46,21 @@ export const CARS: CarDef[] = [
     half: [0.84, 2.15], eye: [0.34, 1.17, -0.17], pz: -0.17, pitch: 0.12, cabin: true, colors: ['#c9242b', '#eef0f2', '#23395d', '#1d2026', '#d9a520', '#2e7d6b'], metal: 0.35 },
   { id: 'car3', name: { ru: 'Оса', en: 'Wasp' }, cls: 'A', price: 15000, speed: 1.07, lat: 11, slide: 0.95, mass: 1.3, kg: 1280, mu: 1.25, side: 2.2, power: 340e3, axles: [1.24, 1.22], cg: 0.46,
     half: [0.92, 2.17], eye: [0.35, 1.06, -0.13], pz: -0.13, pitch: 0.12, cabin: true, colors: ['#ffc400', '#12a37f', '#e8401c', '#7a3cff', '#eef0f2', '#1d2026'], metal: 0.4 },
+  { id: 'car4', name: { ru: 'Барон', en: 'Baron' }, cls: 'S', price: 40000, speed: 1.078, lat: 11.4, slide: 1, mass: 1.7, kg: 1900, mu: 1.28, side: 2.3, power: 440e3, axles: [1.42, 1.42], cg: 0.5,
+    half: [0.93, 2.45], eye: [0.35, 1.20, -0.05], pz: -0.05, pitch: 0.12, cabin: true, fit: { y: 0.14, z: 0.08 }, colors: ['#eef0f2', '#5a6068', '#8a1f24', '#1d2026', '#23395d', '#2e7d6b'], metal: 0.45 },
+  { id: 'car5', name: { ru: 'Комета', en: 'Comet' }, cls: 'S+', price: 80000, speed: 1.087, lat: 11.8, slide: 0.9, mass: 1.4, kg: 1590, mu: 1.27, side: 2.6, power: 365e3, axles: [1.26, 1.44], cg: 0.43,
+    half: [0.95, 2.2], eye: [0.35, 1.11, 0.05], pz: 0.05, pitch: 0.12, cabin: true, fit: { y: 0.05, z: 0.18 }, colors: ['#ffc400', '#e8401c', '#1f6fd6', '#eef0f2', '#7a3cff', '#1d2026'], metal: 0.4 },
+];
+
+/** Диски: покупаются один раз и подходят ко всем машинам. Порядок — как на картинке rims.webp */
+export const RIMS: { id: string; name: { ru: string; en: string }; price: number }[] = [
+  ['dish', 'Тарелка', 'Dish', 500], ['hauler', 'Дальнобой', 'Hauler', 700], ['rig', 'Фура', 'Rig', 700], ['cog', 'Шестерня', 'Cog', 1000], ['eight', 'Восьмёрка', 'Eight', 1200], ['turbine', 'Турбина', 'Turbine', 1500], ['drops', 'Капли', 'Drops', 1800], ['star', 'Звезда', 'Star', 2000], ['twin', 'Двойные', 'Twins', 2500], ['six', 'Шестёрка', 'Six', 2800],
+  ['fiver', 'Пятёрка', 'Fiver', 3500], ['wire', 'Спицы', 'Wire', 4000], ['lace', 'Кружево', 'Lace', 4500], ['track', 'Трек', 'Track', 5000], ['petal', 'Лепесток', 'Petal', 6000], ['blade', 'Клинок', 'Blade', 7000], ['gt', 'Гонка', 'Race', 8000], ['mesh', 'Сетка', 'Mesh', 9000], ['classic', 'Легенда', 'Legend', 12000],
+].map(([id, ru, en, price]) => ({ id: id as string, name: { ru: ru as string, en: en as string }, price: price as number }));
+/** Цвет дисков: образец для кнопки, цвет, металл, шероховатость. Первый — как задумано у модели */
+export const FINISH: { css: string; c: number; m: number; r: number }[] = [
+  { css: 'conic-gradient(#d9dce0,#8f6a28,#17181a,#d9dce0)', c: 0, m: 0, r: 0 }, { css: '#c3c6ca', c: 0xaeb1b5, m: 1, r: 0.22 }, { css: '#55585e', c: 0x55585e, m: 1, r: 0.3 }, { css: '#17181a', c: 0x17181a, m: 0.4, r: 0.25 },
+  { css: '#c79a3c', c: 0xc9a050, m: 1, r: 0.25 }, { css: '#8a5530', c: 0x8f5a34, m: 1, r: 0.32 }, { css: '#eef0f2', c: 0xd2d4d6, m: 0, r: 0.3 }, { css: '#c9242b', c: 0xa01218, m: 0.2, r: 0.25 },
 ];
 
 export interface TrafficDef { id: string; heavy: boolean; half: [number, number]; h: number; weight: number }
@@ -63,4 +78,14 @@ export const CREDITS = [
   { title: 'Generic passenger car pack', author: 'Comrade1280', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5' },
   { title: 'Wide Body', author: 'All-Wide', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/8a8f31ffd28748f9bde769ac82cd882c' },
   { title: '1986 (FL, LP)', author: 'KrStolorz (Krzysztof Stolorz)', license: 'Sketchfab Standard', src: 'sketchfab.com/3d-models/e453bdae0ee1423ea79f1322db1c7459' },
+  { title: 'AUDI RS7 Free | Low Poly', author: 'Black Snow', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/audi-rs7-free-low-poly-d54df8dbc0904a3980d0dd1a8095caf8' },
+  { title: 'Low Poly Audi R8', author: 'SharkyStudios', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/low-poly-audi-r8-21579cae38304f0985786cc4d7ca0516' },
+  { title: 'Alloy Wheel Rims (Free)', author: 'Imagigoo', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059' },
+  { title: 'Spoon SW388 (Low&amp;High Poly)', author: 'Martin Trafas', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/spoon-sw388-lowhigh-poly-069b86d4b4a2492e92eb3349805479f9' },
+  { title: 'BBS LM', author: 'Lexyc16', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/bbs-lm-93fbcf56ebab4be99f00b8b1246b6010' },
+  { title: 'RAYS nismo LMGT1', author: 'dermaks', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/rays-nismo-lmgt1-6ed19c4728744e0b95246b5e125ea286' },
+  { title: '[Free] Racing Car Wheel #01', author: 'Robert Prispilović', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/free-racing-car-wheel-01-1fb3d9967a514050aa20cf36d20cbba1' },
+  { title: 'ADVAN AVS Model 5', author: 'svzvx', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/advan-avs-model-5-bc3b7672b6764266a74ba7ccf3308741' },
+  { title: 'Sevenk Xeno Wheel', author: 'MrGlebister', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/sevenk-xeno-wheel-6314825ed17d4cfe853050b6be084464' },
+  { title: 'Rotiform KLU', author: 'jonver87', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/rotiform-klu-641a37e731194b3e8fdd18e6a9b1e6d9' },
 ];
