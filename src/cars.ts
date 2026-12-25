@@ -8,6 +8,7 @@ import { Cabin30 } from './interior30.ts';
 import { bodyColor, cat, hexOf, PLATES, type Cat, type Setup, type Item } from './parts.ts';
 import { kit2 } from './kit2.ts';
 import { kit4 } from './kit4.ts';
+import { kit5 } from './kit5.ts';
 import { hood, kit, pipe, tipsOf, wing, type Body, type Piece, type Skin } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
@@ -32,6 +33,7 @@ const skinMat = (k: Skin): THREE.Material => (SKINS[k] ??= k === 'carbon' ? carb
 const FULL: Record<string, { make: (b: Body, spoiler: boolean) => Piece[]; trims: [part: string, mat: RegExp, paint?: boolean][] }> = {
   auto: { make: kit4, trims: [['bumper_rear', /^m[45]$/], ['bumper_front', /^m[368]$/], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
   drift: { make: kit2, trims: [['bumper_front', /^m1$/, true], ['bumper_rear', /^m1$/, true], ['mirror_l', /^paint$/], ['mirror_r', /^paint$/]] },
+  lemans: { make: kit5, trims: [['top', /^m6$/], ['mirror_l', /^m1$/], ['mirror_r', /^m1$/]] },
 };
 /** Посадка: насколько опустить кузов, вынос колёс, развал */
 const STANCE: Record<string, [number, number, number]> = { '': [0, 0, 0], sport: [-0.03, 0.01, 0.02], low: [-0.055, 0.02, 0.05], stance: [-0.07, 0.035, 0.13], lift: [0.09, 0.02, 0] };
@@ -120,7 +122,7 @@ export class CarView {
     this.lamp2 = hexOf('lamp', v('lamp')) ?? ''; if (fresh('lamp', v('lamp'))) for (const m of this.lights) { const b = (m.userData.lamp ??= { c: m.emissive.clone(), i: m.emissiveIntensity }); m.emissive.copy(b.c); m.emissiveIntensity = b.i; if (this.lamp2) { m.emissive.set(this.lamp2); m.emissiveIntensity = m.map ? 0.75 : 0.32; } }
     this.neonHex = hexOf('neon', v('neon')) ?? ''; if (fresh('neon', v('neon') ? '1' : '')) { this.dropNeon(); if (v('neon')) this.root.add((this.neon = neonGlow(this.def.half[0] * 2, this.def.half[1] * 2))); } this.glow();
     this.flame = hexOf('flame', v('flame')) ?? '#5aa6ff'; this.smoke = hexOf('smoke', v('smoke')) ?? '';
-    this.stockParts(!!v('wing'), !!v('pipe')); this.custom = !!v('pipe'); this.tips = tipsOf(id, v('pipe'));
+    this.stockParts(!!v('wing') || !!FULL[v('kit')], !!v('pipe')); this.custom = !!v('pipe'); this.tips = tipsOf(id, v('pipe'));
     const body: Body = { id, parts: this.parts, hubs: ['fr', 'rr'].map((w) => { const h = this.hubs.find((q) => q.pivot.name === 'wheel_' + w)!; return { x: h.at.x, y: h.at.y, z: h.at.z, R: h.R }; }) };
     for (const [c, make] of [['wing', wing], ['hood', hood], ['kit', kit], ['pipe', pipe]] as const) {
       const k = v(c), item = cat(c).items.find((i) => i.id === k), colored = c === 'pipe' ? 0 : item?.skins?.[n(c)] ?? n(c), full = c === 'kit' ? FULL[k] : undefined, float = !!full && !v('wing'); if (!fresh(c, k + colored + float)) continue; // со своим спойлером из раздела «Спойлер» крыло обвеса не ставится

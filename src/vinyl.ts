@@ -37,5 +37,18 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
     sides((g) => fire(g, s.lo - 0.02, s.hi + 0.04, L * 0.56)); top((g) => fire(g, -0.95, 0.95, L * 0.3));
   }
   if (kind === 'camo') { const blob = (g: C, w: number, h0: number, h1: number, col: string, n: number) => { g.fillStyle = col; for (let i = 0; i < n; i++) { const x = R() * w, y = h0 + R() * (h1 - h0); g.beginPath(); for (let k = 0; k < 9; k++) { const a = (k / 9) * 6.283, r = 0.07 + R() * 0.16; g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r * 1.7, y + Math.sin(a) * r * 0.8); } g.closePath(); g.fill(); } }; const all = (g: C, a: number, b: number, n: number) => { blob(g, L, a, b, color, n); blob(g, L, a, b, dark, n * 0.6); blob(g, L, a, b, light, n * 0.35); }; sides((g) => { all(g, 0, 1.5, 70); }); top((g) => all(g, -1.05, 1.05, 90)); }
+  if (kind === 'shards') { // угловатые куски двух цветов: крылья, задние бока, низ дверей, углы бамперов
+    const grey = '#4b4c51', m = s.lo, h = s.hi - s.lo, Y = (k: number) => m + h * k, B = (g: C, col: string, p: number[]) => { g.fillStyle = col; poly(g, p.map((v, i) => (i % 2 ? Y(v) : v * L))); };
+    sides((g) => {
+      B(g, color, [0.03, 1.3, 0.2, 0.86, 0.33, 0.8, 0.4, 1.02, 0.4, 1.4, 0.03, 1.4]); B(g, grey, [0.33, 0.8, 0.4, 1.02, 0.4, 1.4, 0.445, 1.4, 0.425, 0.92, 0.36, 0.62]); // над передним колесом
+      B(g, grey, [0, 0.72, 0.13, 0.8, 0.12, 0.6, 0, 0.3]); B(g, color, [0, 0.3, 0.075, 0.5, 0.1, -0.5, 0, -0.5]); // угол переднего бампера
+      B(g, grey, [0.3, 0.12, 0.5, 0.2, 0.56, 0.0, 0.52, -0.5, 0.3, -0.5]); B(g, color, [0.46, 0.18, 0.585, 0.3, 0.72, -0.02, 0.72, -0.5, 0.52, -0.5]); // низ двери
+      B(g, grey, [0.61, 1.12, 0.7, 1.9, 0.79, 1.9, 0.72, 0.9, 0.735, 0.35, 0.69, 0.6]); B(g, color, [0.63, 2.4, 0.76, 2.4, 0.9, 0.98, 0.86, 0.72, 0.72, 0.66, 0.735, 1.1]); // задний бок
+      B(g, color, [0.9, 0.42, 1, 0.52, 1, 0.2, 0.93, -0.1, 0.87, -0.5, 0.87, 0.2]); B(g, grey, [0.93, -0.1, 1, 0.2, 1, -0.5, 0.9, -0.5]);
+    });
+    top((g) => { for (const q of [-1, 1]) { const A = (col: string, p: number[]) => { g.fillStyle = col; poly(g, p.map((v, i) => (i % 2 ? v * q : v * L))); };
+      A(color, [0, 0.3, 0.02, 0.36, 0.34, 0.7, 0.38, 0.62, 0.41, 1.1, 0, 1.1]); A(grey, [0.34, 0.7, 0.38, 0.62, 0.45, 0.66, 0.44, 1.1, 0.38, 1.1]);
+      A(color, [0.6, 0.36, 0.67, 0.3, 0.88, 0.62, 0.92, 1.1, 0.74, 1.1, 0.7, 0.74]); A(grey, [0.67, 0.6, 0.7, 0.74, 0.74, 1.1, 0.68, 1.1, 0.64, 0.8]); A(color, [0.975, 0.55, 1, 0.5, 1, 1.1, 0.95, 1.1]); } });
+  }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }

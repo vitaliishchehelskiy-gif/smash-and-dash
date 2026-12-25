@@ -64,7 +64,7 @@ export function loft(rows: V[][], ring = false, caps = false, out: V = [0, 1, 0]
   if (k < 0) for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]];
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); return g;
 }
-const box = (a: V, b: V) => new THREE.BoxGeometry(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2])).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+export const box = (a: V, b: V) => new THREE.BoxGeometry(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2])).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
 /** Пластина: контур в плоскости (z, y), толщина по x */
 const slab = (x: number, th: number, pts: [number, number][]) => { const s = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(-z, y))); return new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: false }).rotateY(Math.PI / 2).translate(x - th / 2, 0, 0); };
 /** Пластина со скруглёнными углами, фаской и вырезами */
@@ -74,7 +74,7 @@ export function panel(x: number, th: number, pts: [number, number][], r = 0.012,
   return new THREE.ExtrudeGeometry(s, { depth: th - 2 * e, bevelEnabled: true, bevelSize: e, bevelThickness: e, bevelOffset: -e, bevelSegments: 1, curveSegments: 5 }).rotateY(Math.PI / 2).translate(x - th / 2 + e, 0, 0);
 }
 /** Болт с шайбой: место, куда смотрит, радиус */
-function bolt(p: V, n: V, r = 0.007) {
+export function bolt(p: V, n: V, r = 0.007) {
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...n).normalize());
   return [new THREE.CylinderGeometry(r * 1.5, r * 1.5, r * 0.5, 14), new THREE.CylinderGeometry(r * 0.9, r, r * 1.1, 6).translate(0, r * 0.6, 0)].map((g) => g.applyQuaternion(q).translate(...p));
 }
@@ -130,7 +130,7 @@ export function wing(b: Body, kind: string): Piece[] {
     const [q, v] = a[14], red = box([-0.17, top + v - q * 0.1 - 0.004, zm + q - 0.003], [0.17, top + v - q * 0.1 + 0.005, zm + q + 0.012]);
     return [{ part: 'trunk', geo: done(g, 0.7), mat: 'skin' }, { part: 'trunk', geo: done([red]), mat: 'belt' }];
   }
-  const big = kind === 'double', H = (big ? 0.33 : 0.27) * (b.id === 'car3' ? 0.7 : 1), W = Math.max(0.72, w * 1.02), zc = cz + 0.02, c = 0.27;
+  const big = kind === 'double', max = kind === 'gtr' /* большое крыло из обвеса «Ле-Ман» */, H = max ? 0.34 : (big ? 0.33 : 0.27) * (b.id === 'car3' ? 0.7 : 1), W = max ? 0.9 : Math.max(0.72, w * 1.02), zc = cz + (max ? -0.07 : 0.02), c = max ? 0.31 : 0.27;
   const plane = (y: number, ch: number, a: number, z: number) => { const f = foil(ch, 0.032, a); g.push(loft(span(-W, W, 25).map((x): V[] => { return f.map(([q, v]) => [x, y + v, z + q] as V); }), true, true)); };
   /** Высота поверхности крыла в точке at: s 1 — верх, -1 — низ */
   const face = (y: number, ch: number, a: number, z: number, at: number, s: number) => { const f = foil(ch, 0.032, a), l = s > 0 ? f.slice(0, 15) : [f[0], ...f.slice(15).reverse(), f[14]]; for (let i = 1; i < l.length; i++) { const [z1, y1] = l[i - 1], [z2, y2] = l[i], q = (at - z - z1) / (z2 - z1); if (q >= 0 && q <= 1) return y + y1 + (y2 - y1) * q; } return y; };
@@ -139,7 +139,7 @@ export function wing(b: Body, kind: string): Piece[] {
   const yT = cy + H, yL = cy + H * 0.5; plane(yT, c, 0.16, zc); gurney(yT, c, 0.16, zc); if (big) plane(yL, c * 0.72, 0.1, zc + 0.03);
   for (const s of [-1, 1]) {
     // боковина: скруглённая пластина с прорезями и болтами
-    const x = s * (W + 0.004), top = yT + 0.04, lo = yT - (big ? H * 0.5 + 0.075 : 0.095), slots = (big ? [0, 1, 2, 3] : [0, 1, 2]).map((i): [number, number][] => { const z = zc - 0.085 - i * 0.026, y = yT - (big ? 0.03 : 0.022); return [[z, y], [z - 0.011, y], [z - 0.002, y - 0.036], [z + 0.009, y - 0.036]]; });
+    const x = s * (W + 0.004), top = yT + 0.04, lo = yT - (big ? H * 0.5 + 0.075 : max ? 0.15 : 0.095), slots = (big ? [0, 1, 2, 3] : [0, 1, 2]).map((i): [number, number][] => { const z = zc - 0.085 - i * 0.026, y = yT - (big ? 0.03 : 0.022); return [[z, y], [z - 0.011, y], [z - 0.002, y - 0.036], [z + 0.009, y - 0.036]]; });
     dark.push(panel(x, 0.009, [[zc + 0.125, yT - 0.012], [zc + 0.075, top - 0.006], [zc - 0.19, top + 0.024], [zc - 0.215, top + 0.02], [zc - 0.205, yT - 0.02], [zc - 0.15, lo + 0.014], [zc - 0.05, lo], [zc + 0.1, lo + 0.004], [zc + 0.13, lo + 0.03]], 0.02, slots));
     for (const [y, z] of [[yT + 0.004, zc + 0.05], [yT - 0.018, zc - 0.03], ...(big ? [[yL, zc + 0.05], [yL - 0.008, zc - 0.02]] : [])]) steel.push(...bolt([x + s * 0.0045, y, z], [s, 0, 0], 0.006));
     // стойка: у одиночного крыла держит сверху «лебединой шеей», у двойного подпирает снизу
