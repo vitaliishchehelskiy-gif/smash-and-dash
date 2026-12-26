@@ -12,6 +12,7 @@ import { Sim, type Input, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
 import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
+import { shine } from './lamps.ts';
 import { Sound } from './audio.ts';
 import { UI, type TaskRow } from './ui.ts';
 import { label, met, onTrack, part, payOf, refill, type Task } from './tasks.ts';
@@ -264,7 +265,12 @@ function jets(hex: string, k: number) {
   const [r, g, b] = glowColor(hex), side = view.tips[0]?.[2] > -1.5;
   for (const [x, y, z] of view.tips) for (let i = 0; i < 12; i++) { const l = i * 0.07 * k, w = i / 11; v1.set(x + (side ? Math.sign(x) * (0.06 + l * 0.6) : 0), y + view.drop, z - 0.05 - l * (side ? 0.8 : 1)).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: (0.3 - w * 0.13) * (0.75 + Math.random() * 0.5) * (0.5 + k * 0.5), r: lerp(r, 1, (1 - w) * 0.45), g: lerp(g, 1, (1 - w) * 0.45), b: lerp(b, 1, (1 - w) * 0.45), a: 0.62 - w * 0.4 }); }
 }
-function headGlow(a: number) { const L = view.front, [r, g, b] = view.lamp2 ? glowColor(view.lamp2) : [1, 0.95, 0.8]; for (const s of [-1, 1]) { v1.set(s * (L?.x ?? 0.62), (L?.y ?? 0.62) + view.drop, L?.z ?? view.def.half[1]).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: view.lamp2 ? 0.8 : 0.6, r, g, b, a: view.lamp2 ? a * 1.5 : a }); } }
+const RED = [1, 0.05, 0.025], WARM = [1, 0.95, 0.82];
+/** Свет фар и фонарей своей машины: привязан к кузову, поэтому кренится и приседает вместе с ним */
+function carGlow(front: number, stop: boolean) {
+  const m = view.chassis; m.updateWorldMatrix(true, false); const eye = camera.getWorldPosition(v2), c = view.lamp2 ? glowColor(view.lamp2) : WARM;
+  shine(fx.glows, view.lamps.front, m.matrixWorld, eye, c, front, 0.75); shine(fx.glows, view.lamps.rear, m.matrixWorld, eye, RED, stop ? 0.62 : 0.18, stop ? 1.1 : 0.8);
+}
 
 function events() {
   for (const e of sim.ev) switch (e.t) {
@@ -332,16 +338,14 @@ function drawRun(dt: number, active: boolean) {
   blink += dt; const cops = sim.police.cops, flash = (blink * 5.5) % 2 < 1;
   traffic.sync(cops.length ? [...sim.traffic, ...cops] : sim.traffic, (o: Traffic & { out?: number; hold?: number }, v) => {
     place(v.root, o.s + o.v * ah, o.d, o.yaw); if (active) for (const w of v.wheels) w.rotation.x += (o.v * dt) / 0.32;
-    if (save.quality > 0 && o.s > sim.s - 8 && o.s < sim.s + 220) { const b = o.lit; v.root.updateMatrixWorld(); for (const x of [-1, 1]) { const L = v.lamp; v1.set(x * (L?.x ?? 0.7), L?.y ?? o.def.h * 0.52, (L?.z ?? -o.def.half[1]) - 0.03).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: b ? 0.95 : 0.4, r: 1, g: 0.09, b: 0.04, a: b ? 0.85 : 0.3 }); } }
+    if (save.quality > 0 && o.s > sim.s - 8 && o.s < sim.s + 220) { v.root.updateMatrixWorld(); shine(fx.glows, v.lamps.rear, v.root.matrixWorld, camera.position, RED, o.lit ? 0.7 : 0.2, o.lit ? 1.25 : 0.8); }
     if (!v.bar) return; const dead = o.out! > 0 && o.hold! >= 0, [, , red, blue] = v.bar.children as THREE.Mesh[]; (red.material as THREE.MeshBasicMaterial).color.set(!dead && flash ? 0xff3a2a : 0x5a0d0a); (blue.material as THREE.MeshBasicMaterial).color.set(!dead && !flash ? 0x3a78ff : 0x0b1c5a);
     if (dead) { if (active && o.out! < 4 && Math.random() < 0.35) { v.root.updateMatrixWorld(); v1.set((Math.random() - 0.5) * 0.8, 0.8, o.def.half[1] * 0.8).applyMatrix4(v.root.matrixWorld); fx.smoke(v1, v2.set(0, 0.6, 0), true, 0.8); } return; }
-    if (save.quality > 0) { v.root.updateMatrixWorld(); v1.set(flash ? 0.33 : -0.33, 1.46, -0.12).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.9, r: flash ? 1 : 0.12, g: flash ? 0.1 : 0.3, b: flash ? 0.06 : 1, a: 0.8 }); for (const x of [-0.62, 0.62]) { v1.set(x, 0.68, o.def.half[1] - 0.02).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 0.55, r: 1, g: 0.95, b: 0.85, a: 0.35 }); } }
+    if (save.quality > 0) { v.root.updateMatrixWorld(); v1.set(flash ? 0.33 : -0.33, 1.46, -0.12).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.9, r: flash ? 1 : 0.12, g: flash ? 0.1 : 0.3, b: flash ? 0.06 : 1, a: 0.8 }); shine(fx.glows, v.lamps.front, v.root.matrixWorld, camera.position, WARM, 0.32, 0.75); }
   });
-  if (save.quality > 0 && save.cam === 3) headGlow(0.4);
 
   // Камера
   view.brake(sim.brake > 0); shake = Math.max(0, shake - dt * 1.9); const sh = save.shake ? shake * shake : 0;
-  if (save.quality > 0 && save.cam === 3) for (const x of [-1, 1]) { const b = sim.brake > 0, L = view.lamp; v1.set(x * (L?.x ?? 0.6), L?.y ?? 0.68, (L?.z ?? -def.half[1]) - 0.03).applyMatrix4(view.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: b ? 0.9 : 0.4, r: 1, g: 0.09, b: 0.04, a: b ? 0.8 : 0.25 }); }
   if (save.cam === 3) {
     if (sim.nitroT > 0) jets(view.flame, 1);
     // Отстрел: с тюнингованным выхлопом при сбросе газа из труб вырывается огонь
@@ -392,7 +396,7 @@ function drawGarage(dt: number) {
   if (tune) { // камера показывает то, что меняют
     const [from, to, z] = SHOT[cat(tune).view], s = Math.sin(orbit * 2) * 0.35, k = p ? 1.5 : 1; view.root.updateMatrixWorld(true); v2.set(to[0], to[1], to[2] * (p ? z : 1)); v1.set(from[0], from[1], from[2] + s).sub(v2).multiplyScalar(k).add(v2); if (tune === 'wing' || tune === 'hood') v1.y += 0.55; v1.applyMatrix4(view.root.matrixWorld); v2.applyMatrix4(view.root.matrixWorld);
     view.setSteer(0, cat(tune).view === 'wheel' ? -0.3 : 0); camera.position.copy(v1); camera.fov = p ? 46 : 38; camera.lookAt(v2); camera.updateProjectionMatrix(); turnCar(dt, v2);
-    if (tune === 'lamp') headGlow(0.5); if (tune === 'flame') jets(view.flame, 1); if (tune === 'pipe' && tryId) { popT = popT < -1.6 ? 0.35 : popT - dt; if (popT > 0 && Math.random() < 0.6) jets('#ff8a2a', 0.55); }
+    if (tune === 'flame') jets(view.flame, 1); if (tune === 'pipe' && tryId) { popT = popT < -1.6 ? 0.35 : popT - dt; if (popT > 0 && Math.random() < 0.6) jets('#ff8a2a', 0.55); }
     if (tune === 'smoke') { view.roll(0, dt * 14); smokeT += dt; if (smokeT > 0.09) { smokeT = 0; for (const x of [-0.75, 0.75]) { v1.set(x, 0.1, -view.def.axles[1]).applyMatrix4(view.root.matrixWorld); fx.tyre(v1, v2.set(0, 0, 1.6), 0.35, view.smoke ? glowColor(view.smoke) : undefined); } } }
   }
   camera.projectionMatrix.elements[8] = p ? 0 : -0.26; camera.projectionMatrix.elements[9] = p ? 0.28 : 0.02; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
@@ -424,6 +428,7 @@ function tick(now: number, draw: boolean) {
   }
   const active = mode === 'run', dt = active ? real : 0;
   if (mode === 'garage') drawGarage(real); else if (mode !== 'load') drawRun(active ? real : 0, active);
+  if (save.quality > 0 && (mode === 'garage' || save.cam === 3)) carGlow(mode === 'garage' && tune !== 'lamp' ? 0.2 : view.lamp2 ? 0.5 : 0.3, mode !== 'garage' && sim.brake > 0);
   fx.car(view.root, camera, view.def.half, mode === 'run' && save.cam === 1, save.quality === 2 && !!post); fx.update(mode === 'garage' ? real : dt, active ? clamp((sim.nitroT > 0 ? 1 : 0) + clamp((sim.v - 48) / 60, 0, 0.3), 0, 1) : 0, sim.v, save.quality > 0);
   sound.drive(active, sim.rpm, sim.gas, Math.abs(sim.v) * 3.6, Math.min(1, Math.max(sim.rearSlide * 0.9, sim.frontSlide)), sim.nitroT > 0 ? 1 : 0);
   { let near = 1e9; if (active && sim.police.on) for (const c of sim.police.alive) near = Math.min(near, Math.abs(c.s - sim.s)); sound.siren(clamp(1.1 - near / 90, 0, 1)); }

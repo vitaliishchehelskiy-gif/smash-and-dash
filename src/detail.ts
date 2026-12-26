@@ -184,7 +184,7 @@ function lampFx(m: Std, kind: 'head' | 'tail') {
       ? after(after(f, 'map_fragment', `bool rd = vL.z < 1.35; float lr = rd ? length(vL.xy) : max(abs(vL.x), abs(vL.y)), la = atan(vL.y, vL.x);
           float bulb = rd ? smoothstep(.26, .16, lr) : 0., rib = rd ? sin(la * 28.) * smoothstep(.2, .45, lr) : sin(vL.x * 40.);
           diffuseColor.rgb = mix(vec3(.62, .64, .66) * (.72 + .28 * rib), vec3(.9, .88, .8), bulb) * mix(1., .1, smoothstep(.84, .95, lr)) * mix(1., .45, smoothstep(.3, .22, lr) * (1. - bulb));`),
-        'normal_fragment_maps', 'normal = normalize(normal + vec3(rib * .16, (rd ? cos(la * 14.) * .1 : 0.) + vL.y * .25, 0.));')
+        'normal_fragment_maps', 'normal = normalize(normal + vec3(rib * .16, (rd ? cos(la * 14.) * .1 : 0.) + vL.y * .25, 0.));').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= rd ? bulb + .22 * smoothstep(.95, .3, lr) : 0.;')
       : after(after(f, 'map_fragment', 'float rx = sin(vL.x * vL.z * 26.), ry = sin(vL.y * 9.); diffuseColor.rgb *= (.42 + .2 * rx * ry) * mix(1., .25, smoothstep(.86, 1., max(abs(vL.x), abs(vL.y))));'),
         'normal_fragment_maps', 'normal = normalize(normal + vec3(rx * .06, ry * .06, 0.));')).replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(2.6));\n#include <opaque_fragment>');
   });
@@ -204,11 +204,14 @@ export function trimMat(id: string, name: string, c: Std) {
   if (!c.map && lum(c.color) > 0.25) { c.metalness = 1; c.roughness = THREE.MathUtils.clamp(c.roughness, 0.14, 0.35); return; }
   c.metalness = 0; c.roughness = THREE.MathUtils.clamp(c.roughness, 0.34, 0.8);
 }
+/** Яркость стекла: габариты, стоп-сигнал, фары. Текстуры у моделей разной темноты */
+const LAMP: Record<string, [number, number, number]> = { car1: [0.4, 2.4, 1.1], car2: [0.1, 0.8, 1.6], car3: [0.8, 4, 1.6], car4: [0.32, 2.4, 0.9], car5: [0.25, 1.8, 1.3] };
 export function lampMat(id: string, name: string, c: Std) {
   const tail = name === 'taillights';
   if (!c.map && id === 'car2') lampFx(c, tail ? 'tail' : 'head');
   else { c.metalness = 0; c.roughness = 0.08; c.envMapIntensity = 1.2; }
-  if (tail && id === 'car5') { c.color.setRGB(0.4, 0.008, 0.006); c.emissive.set(0xff1408); c.emissiveIntensity = 0.12; } else if (tail) { c.emissive.set(0xff1408); c.emissiveMap = c.map; c.emissiveIntensity = 0.12; } else { c.emissive.set(0xfff4dc); c.emissiveMap = c.map; c.emissiveIntensity = c.map ? 0.12 : 0; }
+  if (tail && !c.map && id !== 'car2') c.color.setRGB(0.4, 0.008, 0.006); c.emissive.set(tail ? 0xff1408 : 0xfff4dc); c.emissiveMap = c.map;
+  const [run, stop] = LAMP[id] ?? [0.5, 2, 1]; c.userData.run = run; c.userData.stop = stop; c.emissiveIntensity = tail ? run : (LAMP[id]?.[2] ?? 1);
 }
 
 /* ---------- колёса ---------- */

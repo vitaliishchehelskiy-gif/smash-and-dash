@@ -1,3 +1,4 @@
+import type { Glow } from './lamps.ts';
 import * as THREE from 'three';
 
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; g: number; r: number; gr: number; b: number; a: number; rot?: number; spin?: number; kind?: number }
@@ -29,16 +30,16 @@ class Points {
     this.n = n; this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 4); this.siz = new Float32Array(n); this.ext = new Float32Array(n * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); this.geo.setAttribute('c', new THREE.BufferAttribute(this.col, 4)); this.geo.setAttribute('s', new THREE.BufferAttribute(this.siz, 1)); this.geo.setAttribute('q', new THREE.BufferAttribute(this.ext, 3));
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { h: { value: 800 }, ...(add ? {} : { puff: { value: puffTexture() }, car: { value: new THREE.Matrix4() }, half3: { value: new THREE.Vector3(1, 0.7, 2.3) }, keep: { value: 1 } }) },
-      vertexShader: add ? 'attribute vec4 c; attribute float s; varying vec4 v; uniform float h; void main(){ v=c; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=min(s*h*projectionMatrix[1][1]*.5/max(-p.z,.1), 700.); }' : SMOKE_VS,
+      vertexShader: add ? 'attribute vec4 c; attribute float s; attribute vec3 q; varying vec4 v; uniform float h; void main(){ v=c; vec4 p=modelViewMatrix*vec4(position,1.); gl_PointSize=min(s*h*projectionMatrix[1][1]*.5/max(-p.z,.1), 700.); p.xyz*=max(.5,1.-q.x/length(p.xyz)); gl_Position=projectionMatrix*p; }' : SMOKE_VS,
       fragmentShader: add ? 'varying vec4 v; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=smoothstep(1.,0.,d); gl_FragColor=vec4(v.rgb*1.6, v.a*a*a); }' : SMOKE_FS });
     this.points = new THREE.Points(this.geo, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 5; scene.add(this.points);
   }
   emit(p: P) { if (this.list.length >= this.n) this.list.shift(); this.list.push(p); }
   clear() { this.list.length = 0; }
-  update(dt: number, statics: { x: number; y: number; z: number; size: number; r: number; g: number; b: number; a: number }[] = []) {
+  update(dt: number, statics: Glow[] = []) {
     this.list = this.list.filter((p) => (p.life -= dt) > 0);
     let i = 0;
-    for (const s of statics) { if (i >= this.n) break; this.pos.set([s.x, s.y, s.z], i * 3); this.col.set([s.r, s.g, s.b, s.a], i * 4); this.siz[i++] = s.size; }
+    for (const s of statics) { if (i >= this.n) break; this.pos.set([s.x, s.y, s.z], i * 3); this.col.set([s.r, s.g, s.b, s.a], i * 4); this.ext[i * 3] = s.pull ?? 0; this.siz[i++] = s.size; }
     for (const p of this.list) {
       if (i >= this.n) break;
       let a = Math.min(1, (p.life / p.max) * 1.6);
@@ -68,9 +69,9 @@ const R = () => Math.random() - 0.5, v3 = new THREE.Vector3(), v4 = new THREE.Ve
 
 export class Fx {
   smokeP: Points; glow: Points; lines: THREE.LineSegments; private skid: THREE.Mesh; private si = 0; private last: THREE.Vector3[][] = [[], []]; private lp: Float32Array; private static SK = 700;
-  glows: { x: number; y: number; z: number; size: number; r: number; g: number; b: number; a: number }[] = [];
+  glows: Glow[] = [];
   constructor(scene: THREE.Scene, camera: THREE.Camera) {
-    this.smokeP = new Points(scene, 700, false); this.glow = new Points(scene, 420, true);
+    this.smokeP = new Points(scene, 700, false); this.glow = new Points(scene, 700, true);
     const n = 70; this.lp = new Float32Array(n * 6); for (let i = 0; i < n; i++) this.reset(i, -Math.random() * 40);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.lp, 3));
     this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); this.lines.frustumCulled = false; camera.add(this.lines);
