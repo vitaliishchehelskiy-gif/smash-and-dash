@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeRng } from './rng.ts';
 import type { Road } from './road.ts';
+import { sketch } from './tier.ts';
 
 /** Красит геометрию в один цвет вершинами: весь уличный реквизит рисуется одним материалом */
 export const paintGeo = (g: THREE.BufferGeometry, hex: number, jitter = 0) => {
@@ -39,7 +40,7 @@ export function facadeExtras(w: number, h: number, dep: number, floors: number, 
   return out;
 }
 
-const text = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+const text = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => { const t = sketch(w, h, draw); t.anisotropy = 4; return t; };
 /** Вывески, щиты и переулок. Все марки вымышленные */
 const BLADES: [string, string, string][] = [['HOTEL', '#2b0f1d', '#ff5f8a'], ['CAFE', '#0f2a22', '#6dffb5'], ['PIZZA', '#30120c', '#ffb14a'], ['CINEMA', '#10183a', '#79b8ff']];
 const ADS: ((c: CanvasRenderingContext2D) => void)[] = [
@@ -85,15 +86,16 @@ export function props(): Kind[] {
   const head = (x: number, y: number) => [box(0.42, 1.15, 0.3, x, y, 0, 0x1c1e22), ...[0.36, 0].flatMap((q, i) => [-1, 1].map((z) => paintGeo(new THREE.CircleGeometry(0.12, 10).rotateY(z < 0 ? Math.PI : 0).translate(x, y + q, z * 0.16), i ? 0x4a3a10 : 0x4a1410)))];
   add('light', join([cyl(0.09, 0.13, 6, 0, 3, 0, 0x3f454c), box(4.8, 0.12, 0.12, -2.3, 5.9, 0, 0x3f454c), ...head(-4.4, 5.6), ...head(-1.9, 5.6), ...head(0.3, 3)]), vc, 8, { shadow: true });
   add('light', join([-4.4, -1.9, 0.3].flatMap((x) => [-1, 1].map((z) => { const g = new THREE.CircleGeometry(0.13, 12).rotateY(z < 0 ? Math.PI : 0).translate(x, x > 0 ? 2.64 : 5.24, z * 0.162); g.deleteAttribute('uv'); return g; }))), new THREE.MeshBasicMaterial({ color: 0x4dffa0 }), 8);
-  add('car', carGeo(), vc, 40, { tint: true, shadow: true });
+  add('car', carGeo(), vc.clone(), 40, { tint: true, shadow: true });
   // Гирлянда флажков через улицу
   const fl: THREE.BufferGeometry[] = [], sag = (x: number) => 7.3 - 1.1 * (1 - (x / 8) ** 2), cols = [0x9c3a30, 0xb8963f, 0x3f627f, 0xcfc9ba, 0x4d6e4c];
   for (let i = 0; i < 32; i++) { const x = -7.75 + i * 0.5, y = sag(x), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([x - 0.2, y, 0, x + 0.2, y, 0, x, y - 0.5, 0.06], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2)); g.computeVertexNormals(); fl.push(paintGeo(g, cols[i % 5])); fl.push(box(0.5, 0.015, 0.015, x, y, 0, 0x30333a)); }
   add('bunt', join(fl), vd, 6);
   const flag = new THREE.PlaneGeometry(0.85, 2.3, 4, 6).translate(0.55, 5.4, 0);
   add('flag', flag, sway(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'transformed.z += sin(uT*3.2 + position.y*2.1 + position.x*3. + ph)*.13*position.x;'), 30, { tint: true });
-  BLADES.forEach(([s, bg, fg], i) => add('blade' + i, new THREE.BoxGeometry(1, 3.6, 0.14), [0, 0, 0, 0, 1, 1].map((f) => (f ? new THREE.MeshBasicMaterial({ map: text(96, 340, (c) => { c.fillStyle = bg; c.fillRect(0, 0, 96, 340); c.strokeStyle = fg; c.lineWidth = 5; c.strokeRect(6, 6, 84, 328); c.fillStyle = fg; c.textAlign = 'center'; const h = 310 / s.length; c.font = `900 ${Math.min(58, h)}px Arial`; [...s].forEach((l, k) => c.fillText(l, 48, 18 + h * (k + 0.82))); }) }) : new THREE.MeshLambertMaterial({ color: 0x24262b }))) as unknown as THREE.Material, 10));
-  ADS.forEach((draw, i) => { add('ad' + i, new THREE.PlaneGeometry(9, 4.5).translate(0, 4.4, 0.12), new THREE.MeshLambertMaterial({ map: text(512, 256, draw), emissive: 0x222222 }), 8); add('ad' + i, join([box(9.4, 4.9, 0.16, 0, 4.4, 0, 0x2b2e33), ...[-3.4, 0, 3.4].flatMap((x) => [box(0.16, 2.2, 0.16, x, 1, 0, 0x3a3e44), paintGeo(new THREE.BoxGeometry(0.1, 0.1, 3.4).rotateX(-0.9).translate(x, 1.4, -1.1), 0x3a3e44)])]), vc, 8, { shadow: true }); });
+  const signs = new THREE.MeshBasicMaterial({ map: text(400, 340, (c) => { c.fillStyle = '#1a1c20'; c.fillRect(384, 0, 16, 340); c.textAlign = 'center'; BLADES.forEach(([s, bg, fg], i) => { const x = i * 96, h = 310 / s.length; c.fillStyle = bg; c.fillRect(x, 0, 96, 340); c.strokeStyle = fg; c.lineWidth = 5; c.strokeRect(x + 6, 6, 84, 328); c.fillStyle = fg; c.font = `900 ${Math.min(58, h)}px Arial`; [...s].forEach((l, k) => c.fillText(l, x + 48, 18 + h * (k + 0.82))); }); }) });
+  BLADES.forEach((_, i) => { const g = new THREE.BoxGeometry(1, 3.6, 0.14), u = g.attributes.uv; for (let k = 0; k < u.count; k++) u.setX(k, k < 16 ? 0.98 : ((i + 0.01 + u.getX(k) * 0.98) * 96) / 400); g.clearGroups(); add('blade' + i, g, signs, 10); }); // все вывески — одна картинка, бока тёмные
+  ADS.forEach((draw, i) => { add('ad' + i, new THREE.PlaneGeometry(9, 4.5).translate(0, 4.4, 0.12), new THREE.MeshLambertMaterial({ map: text(512, 256, draw), emissive: 0x222222 }), 8); if (!i) add('adf', join([box(9.4, 4.9, 0.16, 0, 4.4, 0, 0x2b2e33), ...[-3.4, 0, 3.4].flatMap((x) => [box(0.16, 2.2, 0.16, x, 1, 0, 0x3a3e44), paintGeo(new THREE.BoxGeometry(0.1, 0.1, 3.4).rotateX(-0.9).translate(x, 1.4, -1.1), 0x3a3e44)])]), vc, 24, { shadow: true }); });
   return out;
 }
 

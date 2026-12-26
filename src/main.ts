@@ -13,6 +13,7 @@ import { Sim, type Input, type Touch, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
 import { photosReady, skyReady } from './tex.ts';
 import { airCube, shineCube } from './air.ts';
+import { guess, sharpen, tier } from './tier.ts';
 import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
 import { shine } from './lamps.ts';
@@ -42,7 +43,7 @@ const newTasks = () => { save.tasks = refill(save.tasks, save.done, save.done ==
 const sound = new Sound();
 const ui = new UI($('ui'), action);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, 1, 0.06, 900);
-let renderer: THREE.WebGLRenderer, world: World, fx: Fx, traffic: TrafficView, env: THREE.Texture, post: Post | null = null;
+let renderer: THREE.WebGLRenderer, world: World, fx: Fx, traffic: TrafficView, post: Post | null = null;
 
 /* ---------- ввод ---------- */
 const keys = new Set<string>(), sides = new Map<number, number>();
@@ -112,7 +113,7 @@ function readInput(): Input {
 /* ---------- экраны ---------- */
 async function setCar(id: string) {
   const src = await loadModel(id), own = save.owned[id] ?? newCar(), rim = own.tune.t.rim ? await loadRim(own.tune.t.rim).catch(() => null) : null;
-  if (view?.def.id !== id) { view?.dispose(); view = new CarView(carDef(id), src, scene); }
+  if (view?.def.id !== id || view.src !== src || (view.cabin && view.sparse !== save.quality < 1)) { view?.dispose(); view = new CarView(carDef(id), src, scene); }
   view.repair(); view.tune(own.tune, own.color, rim);
 }
 /** Тюнинг: null — закрыт, '' — список разделов, иначе открытый раздел; tryId — что сейчас примеряют */
@@ -200,7 +201,7 @@ async function action(a: string) {
       case 'wipeyes': if (dialog !== 'wipe') break; dialog = 'none'; save = restart(save); won = []; driftShown = false; store(save); await toGarage(); break;
       case 'credits': dialog = 'credits'; ui.credits(); break;
       case 'back': back(); break;
-      case 'q': save.quality = +v; save.autoQ = false; applyQuality(); store(save); openSettings(); break;
+      case 'q': save.quality = +v - 1; save.autoQ = false; applyQuality(); store(save); openSettings(); break;
       case 'cam': save.cam = v === undefined ? (save.cam === 3 ? 1 : 3) : v === '1' ? 3 : 1; chaseReady = false; showCracks(); store(save); if (v !== undefined) openSettings(); break;
       case 'pad': save.pad = v === '1' ? 1 : 0; layout(ui.touch); store(save); openSettings(); break;
       case 'vib': save.vib = v === '0'; store(save); buzz(30); openSettings(); break;
@@ -215,17 +216,22 @@ function escape() { if (dialog !== 'none') back(); else if (tune !== null) void 
 
 /* ---------- графика ---------- */
 /** Дымка прячет край мира; на серпантине дорога петляет, поэтому край ближе */
-const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality === 0 ? 255 : save.map === 3 ? 520 : save.map === 2 ? 340 : 370; };
-const skies: ReturnType<typeof makeSky>[] = [];
+const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality < 0 ? 215 : save.quality === 0 ? 255 : save.map === 3 ? 520 : save.map === 2 ? 340 : 370; };
+let sky: (ReturnType<typeof makeSky> & { map: number; rich: boolean }) | null = null;
+/** Небо занимает десятки мегабайт, поэтому хранится только для выбранной карты. На низкой графике отражений нет, и картинка неба меньше */
+function applySky() {
+  const map = save.map, rich = save.quality > 0; if (sky && sky.map === map && sky.rich === rich) return;
+  sky?.dispose(); sky = { ...makeSky(renderer, map, rich), map, rich }; scene.background = airCube.value = sky.background; shineCube.value = sky.shine; scene.environment = sky.env;
+}
 /** Город или загород: своё небо, отражения и окружение */
 function applyMap() {
-  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = airCube.value = sky.background; shineCube.value = sky.shine; scene.environment = save.quality ? env : null;
-  world.setMap(m); world.setRoad((garageRoad = makeRoad(makeRng(4), m)), 4); fogFar();
+  applySky();
+  world.setMap(save.map); world.setRoad((garageRoad = makeRoad(makeRng(4), save.map)), 4); fogFar();
 }
 function applyQuality() {
-  const q = save.quality;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, [0.85, 1.15, 1.5][q]));
-  scene.environment = q === 0 ? null : env; renderer.shadowMap.enabled = q > 0; world.quality(q); traffic.quality(q);
+  const q = (tier.q = save.quality);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, [0.75, 0.85, 1.15, 1.5][q + 1]) * (q < 0 ? sharp : 1)); document.body.classList.toggle('lite', q < 1);
+  applySky(); if (q > 0) sharpen(); renderer.shadowMap.enabled = q > 0; world.quality(q); traffic.quality(q); view?.quality();
   scene.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true; });
   if (q === 2 && !post) post = new Post(renderer, scene, camera);
   fogFar();
@@ -358,7 +364,7 @@ function drawRun(dt: number, active: boolean) {
     if (!v.bar) return; const dead = o.out! > 0 && o.hold! >= 0, [, , red, blue] = v.bar.children as THREE.Mesh[]; (red.material as THREE.MeshBasicMaterial).color.set(!dead && flash ? 0xff3a2a : 0x5a0d0a); (blue.material as THREE.MeshBasicMaterial).color.set(!dead && !flash ? 0x3a78ff : 0x0b1c5a);
     if (dead) { if (active && o.out! < 4 && Math.random() < 0.35) { v.root.updateMatrixWorld(); v1.set((Math.random() - 0.5) * 0.8, 0.8, o.def.half[1] * 0.8).applyMatrix4(v.root.matrixWorld); fx.smoke(v1, v2.set(0, 0.6, 0), true, 0.8); } return; }
     if (save.quality > 0) { v.root.updateMatrixWorld(); v1.set(flash ? 0.33 : -0.33, 1.46, -0.12).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.9, r: flash ? 1 : 0.12, g: flash ? 0.1 : 0.3, b: flash ? 0.06 : 1, a: 0.8 }); shine(fx.glows, v.lamps.front, v.root.matrixWorld, camera.position, WARM, 0.32, 0.75, v.dents?.dark); }
-  });
+  }, camera, (scene.fog as THREE.Fog).far + 4);
 
   // Камера
   view.brake(sim.brake > 0); shake = Math.max(0, shake - dt * 1.9); const sh = save.shake ? shake * shake : 0;
@@ -419,11 +425,11 @@ function drawGarage(dt: number) {
 }
 
 /* ---------- цикл ---------- */
-let slowT = 0;
+let slowT = 0, /** чёткость картинки на минимальной графике: последнее, чем ещё можно пожертвовать */ sharp = 1;
 function autoQuality(dt: number) { // на слабом устройстве качество снижается само, пока игрок не выбрал его вручную
-  if (!save.autoQ || save.quality === 0 || document.hidden || !document.hasFocus()) return; // окну без фокуса браузер сам режет частоту, это не слабое устройство
-  slowT = clamp(slowT + (dt > (save.quality === 2 ? 1 / 48 : 1 / 36) ? dt : -dt * 2), 0, 9);
-  if (slowT > 2.5) { slowT = 0; save.quality--; applyQuality(); }
+  if (!save.autoQ || (save.quality < 0 && sharp < 0.7) || document.hidden || !document.hasFocus()) return; // окну без фокуса браузер сам режет частоту, это не слабое устройство
+  slowT = clamp(slowT + (dt > 1 / 20 ? dt * 2 : dt > (save.quality === 2 ? 1 / 48 : 1 / 36) ? dt : -dt * 2), 0, 9);
+  if (slowT > 2.5) { slowT = 0; if (save.quality < 0) sharp -= 0.17; else { save.quality--; save.hold = 5; store(save); } applyQuality(); }
 }
 /** Какие кнопки подсветить */
 const lit = () => [sim.gas > 0 && 'gas', sim.brake > 0 && 'brake', (held1('drift') || latch.has('drift') || keys.has('Space')) && 'drift', (sim.nitroT > 0 || held1('nitro')) && 'nitro', wheel.id >= 0 && 'wheel', held1('left') && 'left', held1('right') && 'right'].filter(Boolean).join(' ');
@@ -455,9 +461,12 @@ function tick(now: number, draw: boolean) {
 async function boot() {
   const [raw, lang] = await Promise.all([sdk.load(), sdk.language(), skyReady()]);
   save = parse(raw);
-  if (save.autoQ && save.quality < 2) save.quality++; // сниженное автоматически качество каждый запуск пробует подняться на ступень
   ui.layout(!fine.matches, !!save.pad); setLang(lang); document.title = lang.startsWith('ru') ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
+  if (save.autoQ) { // сниженная автоматически графика через несколько запусков пробует подняться на ступень, но не выше, чем потянет видеочип
+    const top = guess(renderer.getContext()); if (save.quality < top) { if (save.hold) save.hold--; else save.quality++; } else save.quality = top;
+  }
+  tier.q = save.quality;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (mode === 'run') pause(); });
   scene.add(camera);
@@ -468,8 +477,9 @@ async function boot() {
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
   // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне
   await Promise.all([setCar(save.car), traffic.load(['sedan', 'minivan', 'pickup']), photosReady()]);
-  startRun(); applyQuality(); drawRun(0.016, false); renderer.compile(scene, camera); last = performance.now(); requestAnimationFrame(frame); sdk.ready();
-  void traffic.load(['hatchback', 'wagon', 'suv']).then(() => Promise.all(CARS.map((c) => loadModel(c.id)))).catch(() => sdk.warn());
+  startRun(); applyQuality(); if (save.quality < 1) traffic.warm(); drawRun(0.016, false); view.compile(() => renderer.compile(scene, camera)); last = performance.now(); requestAnimationFrame(frame); sdk.ready();
+  // На слабом телефоне остальные машины только скачиваются: разбирать их посреди заезда — рывки и лишняя память
+  void ['hatchback', 'wagon', 'suv'].reduce((p, id) => p.then(() => traffic.load([id])), Promise.resolve()).then(() => Promise.all(CARS.map((c): Promise<unknown> => (save.quality > 0 ? loadModel(c.id) : fetch(`./models/${c.id}.glb`).then((r) => r.blob()))))).catch(() => sdk.warn());
 }
 if (import.meta.env.DEV) Object.assign(window, { G: { get sim() { return sim; }, get view() { return view; }, get save() { return save; }, get mode() { return mode; }, get r() { return renderer; }, camera, scene, get world() { return world; }, action, play: (sec: number, stop?: () => boolean) => { for (let i = 0; i < sec * 60; i++) { tick(last + 1000 / 60, false); if (stop?.()) break; } tick(last + 1, true); last = performance.now(); }, keys } });
 boot().catch((e) => { console.error(e); sdk.error(); ui.fatal('glErr'); });

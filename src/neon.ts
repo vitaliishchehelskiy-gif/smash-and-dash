@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bare } from './air.ts';
 // Подсветка днища: четыре трубки по периметру. Один и тот же расчёт света идёт на асфальт, пороги, бамперы и колёса, поэтому всё сходится.
 const U = { uNc: { value: new THREE.Color(0, 0, 0) }, uNi: { value: new THREE.Matrix4() }, /** полуширина и полудлина рамки из трубок */ uNr: { value: new THREE.Vector2(0.8, 1.9) }, /** радуга: сдвиг по кругу, −1 — один цвет */ uNt: { value: -1 } };
 /** nGlow(p) — сколько света падает на дорогу в точке p, в осях машины. Для отрезка-лампы интеграл берётся точно, поэтому спад мягкий, без границ */
@@ -45,13 +46,15 @@ export class Neon {
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); U.uNc.value.setRGB(0, 0, 0); }
 }
 
-const done = new WeakSet<THREE.Material>();
+const done = new WeakSet<THREE.Material>(), kept = new WeakSet<THREE.Material>();
+/** Обычный материал: без своих вставок в шейдер или только со светом подсветки */
+export const simple = (m: THREE.Material) => bare(m) || kept.has(m);
 /** Кузов и колёса ловят свет: мягкий от дороги снизу и отражение светящегося асфальта в лаке */
 export function catchNeon(root: THREE.Object3D) {
   root.traverse((o) => {
     const list = (o as THREE.Mesh).isMesh ? [(o as THREE.Mesh).material].flat() : [];
     for (const m of list) {
-      if (done.has(m) || !((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) || m.name === 'interior' || m.name === 'glass') continue; done.add(m);
+      if (done.has(m) || !((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) || m.name === 'interior' || m.name === 'glass') continue; done.add(m); if (bare(m)) kept.add(m);
       const base = m.onBeforeCompile, key = m.customProgramCacheKey();
       m.onBeforeCompile = (s, r) => {
         base.call(m, s, r); Object.assign(s.uniforms, U);

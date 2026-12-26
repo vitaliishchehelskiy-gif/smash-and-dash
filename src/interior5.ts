@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { Build, canvas, cyl, frame, herm, normalMap, rrect, spline, surf, tube, type CabinState, type P2, type P3 } from './interior.ts';
+import { Build, canvas, cyl, frame, herm, normalMap, rrect, spline, surf, tube, type CabinState, type P2, type P3, drum, lathe, renew, scrap, torus } from './interior.ts';
 import { CLUSTER, PANEL, W, box, edgeZ, face, type M3, type Mats3, type Skin } from './interior3.ts';
-import { Cabin4, type Arc } from './interior4.ts';
+import { arc, Cabin4, type Arc } from './interior4.ts';
 import { clamp, lerp } from './rng.ts';
 
 // Салон Кометы: среднемоторное купе. Всё чёрное, зелёная строчка. Цифровая приборка под аркой в карбоне, экрана
@@ -10,7 +10,7 @@ const STACK = PANEL(0, 0.7, 0.533, 0.2);
 /** Простёжка ромбами */
 const quilt = (x: number, y: number) => { const d = (t: number) => Math.abs((((t % 1) + 1) % 1) - 0.5) * 2, a = 1 - d(x * 3 + y * 3), b = 1 - d(x * 3 - y * 3); return clamp(Math.min(1 - a, 1 - b) / 0.35, 0, 1) ** 0.6; };
 
-let mats: Mats3 | null = null;
+let mats: Mats3 | null = null; renew.push(() => (mats = scrap(mats)));
 function makeMats(base: Mats3): Mats3 {
   const re = (k: M3, color: number, more: THREE.MeshStandardMaterialParameters = {}) => { const m = base[k].clone(); m.setValues(more); m.color.set(color); return m; };
   return { ...base, soft: re('soft', 0x26272a), seat: re('seat', 0x222225), hex: re('hex', 0x252528, { normalMap: normalMap(256, 5, quilt) }), thread: re('thread', 0x2f9e4f, { emissive: 0x0b2f16 }) };
@@ -58,7 +58,7 @@ export class Cabin5 extends Cabin4 {
     // Арка: от приборов вниз, слева к двери, справа к консоли
     for (const q of [[[0.548, 0.79, 0.588], [0.556, 0.73, 0.565], [0.56, 0.65, 0.555], [0.566, 0.56, 0.575], [0.57, 0.46, 0.61]], [[0.152, 0.79, 0.588], [0.146, 0.73, 0.56], [0.138, 0.65, 0.53], [0.132, 0.57, 0.47], [0.124, 0.47, 0.35]]] as P3[][]) { b.add('soft', tube(q, 0.0135, 60), 0, 0, 0, undefined, 3); b.stitch((t) => { const i = Math.min(q.length - 2, Math.floor(t * (q.length - 1))), k = t * (q.length - 1) - i; return [lerp(q[i][0], q[i + 1][0], k), lerp(q[i][1], q[i + 1][1], k), lerp(q[i][2], q[i + 1][2], k) - 0.0138]; }, 44, 0.0009, 0.0052); }
     for (const s of [1, -1]) { const L = PANEL(s * 0.627, 0.768, 0.578, 0.12, s * -0.12); b.add('hard', box(0.12, 0.116, 0.09, 0.014, 4), 0, 0, -0.0462, L); this.grille(b, L, 0.088, 0.1, s * 0.12, 5); }
-    const K = PANEL(0.618, 0.682, 0.557, 0.1, -0.1); b.add('piano', box(0.088, 0.034, 0.02, 0.003), 0, 0, -0.008, K); b.add('satin', new THREE.TorusGeometry(0.0125, 0.0012, 10, 40), 0, 0, 0.003, K); b.add('black', cyl(0.0112, 0.0122, 0.012), 0, 0, 0.006, K); b.add('satin', box(0.0014, 0.009, 0.001, 0.0004), 0, 0.005, 0.0124, K);
+    const K = PANEL(0.618, 0.682, 0.557, 0.1, -0.1); b.add('piano', box(0.088, 0.034, 0.02, 0.003), 0, 0, -0.008, K); b.add('satin', torus(0.0125, 0.0012, 10, 40), 0, 0, 0.003, K); b.add('black', cyl(0.0112, 0.0122, 0.012), 0, 0, 0.006, K); b.add('satin', box(0.0014, 0.009, 0.001, 0.0004), 0, 0.005, 0.0124, K);
   }
 
   /** Экран во весь щиток: в середине тахометр с передачей, слева поездка, справа скорость */
@@ -77,7 +77,7 @@ export class Cabin5 extends Cabin4 {
     plate(this.gearT, 0.0165, 0.0205, 0, -0.03, 0.0082); const e = canvas(160, 96, (c, w, h) => { c.fillStyle = '#050607'; c.fillRect(0, 0, w, h); }); plate(e, 0.05, 0.03, 0.1, 0, 0.0062); this.group.userData.speed = { c: (e.image as HTMLCanvasElement).getContext('2d')!, t: e, v: -1 };
     // Столбики по краям: слева температура, справа нитро
     const led = (col: number, k: number) => { const m = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: k, roughness: 0.4 }); if (!k) m.color.multiplyScalar(0.18); this.own.push(m); return m; }, off = led(0xffffff, 0), arcs: Arc[] = [];
-    for (const [key, s, col] of [['temp', -1, 0xff3a24], ['nitro', 1, 0x35b6ff]] as const) { const seg = Array.from({ length: 10 }, (_, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.0042, 0.001), off); m.position.set(s * 0.141, -0.03 + i * 0.0068, 0.0062); g.add(m); return m; }); arcs.push({ v: 0, key, seg, on: led(col, 1.3), off }); } this.group.userData.arcs = arcs;
+    for (const [key, s, col] of [['temp', -1, 0xff3a24], ['nitro', 1, 0x35b6ff]] as const) { const seg = Array.from({ length: 10 }, (_, i) => new THREE.BoxGeometry(0.009, 0.0042, 0.001).translate(s * 0.141, -0.03 + i * 0.0068, 0.0062)); arcs.push(arc(key, seg, led(col, 1.3), off, g)); } this.group.userData.arcs = arcs;
     for (const [k, x, col] of [['brake', -0.012, 0xff2412], ['engine', 0, 0xffa114], ['boost', 0.012, 0x2fb4ff]] as const) { const l = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0, roughness: 0.3 }); l.color.multiplyScalar(0.16); this.lamps[k] = l; const a = new THREE.Mesh(box(0.0075, 0.005, 0.002, 0.001), l); a.position.set(x, 0.0605, 0.0065); g.add(a); }
     q.into(g);
   }
@@ -91,7 +91,7 @@ export class Cabin5 extends Cabin4 {
     put('piano', box(0.013, 0.05, 0.006, 0.002), 0, 0.08, 0.003); put('red', box(0.009, 0.0125, 0.004, 0.0015), 0, 0.08, 0.006);
     // Ручки: алюминиевый стакан, рифлёное кольцо, в торце экранчик
     for (const x of [-0.075, 0, 0.075]) {
-      put('satin', cyl(0.0265, 0.028, 0.012, 48), x, 0.002, -0.012); put('black', cyl(0.0225, 0.0255, 0.026, 48), x, 0.002, 0.002); put('satin', new THREE.TorusGeometry(0.0212, 0.0021, 10, 56), x, 0.002, 0.0155); put('piano', cyl(0.0205, 0.0205, 0.002, 44), x, 0.002, 0.0145); put('satin', box(0.011, 0.024, 0.01, 0.003), x, -0.0255, -0.006);
+      put('satin', cyl(0.0265, 0.028, 0.012, 48), x, 0.002, -0.012); put('black', cyl(0.0225, 0.0255, 0.026, 48), x, 0.002, 0.002); put('satin', torus(0.0212, 0.0021, 10, 56), x, 0.002, 0.0155); put('piano', cyl(0.0205, 0.0205, 0.002, 44), x, 0.002, 0.0145); put('satin', box(0.011, 0.024, 0.01, 0.003), x, -0.0255, -0.006);
       for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; put('hard', box(0.0016, 0.0018, 0.018, 0.0005, 1), x + Math.cos(a) * 0.0245, 0.002 + Math.sin(a) * 0.0245, 0.002); }
     }
     this.print(S, 0.192, 0.04, 0, 0.002, 0.0158, 1536, 0.95, (c, w, h) => { c.textAlign = 'center'; c.textBaseline = 'middle'; [['AUTO', '5'], ['21.5°', 'A/C'], ['MODE', '≋']].forEach(([a, d], i) => { const x = w / 2 + (i - 1) * 600; c.fillStyle = '#fff'; c.font = `700 ${i === 1 ? 82 : 58}px Arial, sans-serif`; c.fillText(a, x, h / 2 - 30); c.fillStyle = '#ff5a44'; c.font = '700 58px Arial, sans-serif'; c.fillText(d, x, h / 2 + 52); }); });
@@ -100,14 +100,14 @@ export class Cabin5 extends Cabin4 {
 
   /** Маленькая круглая подушка, алюминиевые спицы, четыре кнопки-спутника */
   protected override hub(b: Build<M3>, w: THREE.Group) {
-    const R = 0.182, y0 = 0.006; b.add('hide', new THREE.LatheGeometry(([[0, 0.034], [0.028, 0.0332], [0.047, 0.0305], [0.057, 0.025], [0.0625, 0.015], [0.064, 0.002]] as P2[]).map(([x, y]) => new THREE.Vector2(x, y)), 72).rotateX(Math.PI / 2), 0, y0, 0, undefined, 3); b.add('black', cyl(0.058, 0.048, 0.03, 48), 0, y0, -0.012);
-    b.add('satin', new THREE.TorusGeometry(0.0405, 0.0018, 10, 80), 0, y0, 0.0328); b.add('hard', cyl(0.0395, 0.0395, 0.002, 56), 0, y0, 0.0332);
+    const R = 0.182, y0 = 0.006; b.add('hide', lathe(([[0, 0.034], [0.028, 0.0332], [0.047, 0.0305], [0.057, 0.025], [0.0625, 0.015], [0.064, 0.002]] as P2[]).map(([x, y]) => new THREE.Vector2(x, y)), 72).rotateX(Math.PI / 2), 0, y0, 0, undefined, 3); b.add('black', cyl(0.058, 0.048, 0.03, 48), 0, y0, -0.012);
+    b.add('satin', torus(0.0405, 0.0018, 10, 80), 0, y0, 0.0328); b.add('hard', cyl(0.0395, 0.0395, 0.002, 56), 0, y0, 0.0332);
     for (const s of [-1, 1]) {
       const at = (t: number, q: number, lift = 0): P3 => [s * lerp(0.05, R - 0.006, t), y0 + 0.004 + q + 0.004 * t, lerp(0.016, 0.002, t ** 0.8) + lift], half = (t: number) => lerp(0.027, 0.0165, clamp(t / 0.7, 0, 1)) + 0.012 * clamp((t - 0.72) / 0.28, 0, 1) ** 2;
       for (const f of [1, -1]) b.add('black', surf(22, 12, (t, v) => { const q = v * 2 - 1; return at(t, q * half(t), f * 0.0075 * (1 - Math.abs(q) ** 4)); }, 19)); b.add('satin', surf(26, 8, (t, v) => { const q = v * 2 - 1; return at(lerp(0.02, 1, t), -half(t) - 0.0015 + q * lerp(0.0058, 0.0035, t), 0.0035 + 0.0045 * (1 - Math.abs(q) ** 3)); }, 9));
       const T = new THREE.Matrix4().makeRotationY(s * 0.12).setPosition(...at(0.48, 0.003, 0.009)); b.add('piano', box(0.054, 0.034, 0.003, 0.003), 0, 0, -0.0002, T); for (let r = 0; r < 3; r++) b.add('hard', box(0.046, 0.009, 0.003, 0.0013), 0, (r - 1) * 0.0104, 0.0014, T); this.wheelIcons(T, s, w);
       // Спутники: справа красный пуск, слева выбор режима, под ними по маленькой
-      for (const [x, y, r, m] of [[0.0835, -0.049, 0.0155, s < 0 ? 'hard' : 'red'], [0.066, -0.079, 0.0095, 'hard']] as [number, number, number, M3][]) { const X = s * x; b.add('black', cyl(r * 1.06, r * 1.16, 0.016, 36), X, y, 0.008); b.add('satin', new THREE.TorusGeometry(r, 0.0016, 10, 48), X, y, 0.0162); b.add(m, cyl(r * 0.93, r * 0.93, 0.003, 36), X, y, 0.0165); }
+      for (const [x, y, r, m] of [[0.0835, -0.049, 0.0155, s < 0 ? 'hard' : 'red'], [0.066, -0.079, 0.0095, 'hard']] as [number, number, number, M3][]) { const X = s * x; b.add('black', cyl(r * 1.06, r * 1.16, 0.016, 36), X, y, 0.008); b.add('satin', torus(r, 0.0016, 10, 48), X, y, 0.0162); b.add(m, cyl(r * 0.93, r * 0.93, 0.003, 36), X, y, 0.0165); }
       b.add('black', surf(10, 6, (t, v) => { const q = v * 2 - 1; return [s * lerp(0.048, 0.078, t), lerp(-0.03, -0.06, t) + q * 0.013, 0.004]; }, 9));
       // Нижняя спица сходится буквой V
       b.add('satin', surf(18, 8, (t, v) => { const q = v * 2 - 1, y = lerp(-0.05, -0.146, t); return [s * lerp(0.041, 0.026, t) + q * lerp(0.008, 0.0055, Math.sin(t * Math.PI)), y, lerp(0.014, 0.003, t) + 0.005 * (1 - Math.abs(q) ** 3)]; }, 9));
@@ -127,6 +127,6 @@ export class Cabin5 extends Cabin4 {
   /** Рычаг: алюминиевая ножка, широкая кожаная рукоять */
   protected override selector(b: Build<M3>, T: (x: number, z: number, up?: number) => THREE.Matrix4, H: (z: number) => number) {
     const s = this.shifter, q = new Build<M3>(this.m), z = 0.285; s.position.set(0, H(z) + 0.004, z); b.add('satin', frame(0.07, 0.13, 0.014, 0.0026).rotateX(-Math.PI / 2), 0, 0, 0, T(0, z, 0.003)); b.add('dark', box(0.068, 0.002, 0.128, 0.001), 0, 0, 0, T(0, z, 0.003));
-    q.add('hide', new THREE.CylinderGeometry(0.016, 0.03, 0.04, 36, 8), 0, 0.02, 0); q.add('satin', surf(28, 14, (u, v) => { const a = u * Math.PI * 2; return [Math.cos(a) * lerp(0.012, 0.022, v ** 2), lerp(0.036, 0.09, v), Math.sin(a) * lerp(0.011, 0.02, v ** 2)]; }, 9)); q.add('hide', box(0.066, 0.036, 0.056, 0.0165, 6), 0, 0.106, -0.004); q.add('satin', frame(0.05, 0.04, 0.012, 0.0011).rotateX(-Math.PI / 2), 0, 0.1236, -0.004); q.add('piano', box(0.005, 0.014, 0.02, 0.002), 0.0325, 0.106, -0.004); q.into(s); this.group.add(s);
+    q.add('hide', drum(0.016, 0.03, 0.04, 36, 8), 0, 0.02, 0); q.add('satin', surf(28, 14, (u, v) => { const a = u * Math.PI * 2; return [Math.cos(a) * lerp(0.012, 0.022, v ** 2), lerp(0.036, 0.09, v), Math.sin(a) * lerp(0.011, 0.02, v ** 2)]; }, 9)); q.add('hide', box(0.066, 0.036, 0.056, 0.0165, 6), 0, 0.106, -0.004); q.add('satin', frame(0.05, 0.04, 0.012, 0.0011).rotateX(-Math.PI / 2), 0, 0.1236, -0.004); q.add('piano', box(0.005, 0.014, 0.02, 0.002), 0.0325, 0.106, -0.004); q.into(s); this.group.add(s);
   }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Build, CabinBase, bell, box as box0, canvas, cyl, frame, herm, leather, fabric, normalMap, rrect, spline, surf, tube, TILT, type CabinState, type P2, type P3 } from './interior.ts';
+import { Build, CabinBase, bell, box as box0, canvas, cyl, frame, herm, leather, fabric, normalMap, rrect, spline, surf, tube, TILT, type CabinState, type P2, type P3, drum, lathe, pipe, renew, scrap, torus } from './interior.ts';
 import { clamp, lerp } from './rng.ts';
 
 // Салон Осы: немецкое купе конца нулевых. Чёрная торпедо, два прибора в глубоких кольцах, три датчика
@@ -31,7 +31,7 @@ export const SILL = spline([[0.64, 0.16], [0.645, 0.225], [0.66, 0.248], [0.7, 0
 
 /** carbon, seat, hex есть только в салонах на основе этого */
 export type M3 = keyof ReturnType<typeof makeMats> | 'carbon' | 'seat' | 'hex'; export type Mats3 = Record<M3, THREE.MeshStandardMaterial>;
-let mats: Mats3 | null = null;
+let mats: Mats3 | null = null; renew.push(() => (mats = scrap(mats)));
 function makeMats() {
   const L = leather(), F = fabric(), S = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }), n = (k: number) => new THREE.Vector2(k, k);
   return {
@@ -124,7 +124,7 @@ export class Cabin3 extends CabinBase {
     b.add('dark', tube(rrect(0.13, 0.055, 0.01).map(([a, c]): P3 => [0.58 + a, 0.652 + c, 0.555 + 0.12 * Math.max(0, 0.66 - 0.652 - c)]), 0.0011, 120, true));
     // Крайние сопла у дверей; слева под ним круглый переключатель света
     for (const s of [1, -1]) { const L = PANEL(s * 0.622, 0.788, 0.583, 0.14, s * -0.1); b.add('hard', box(0.13, 0.068, 0.09, 0.012, 4), s * 0.002, -0.002, -0.0462, L); this.vent(b, L, 0, 0, 0.1, 0.052); }
-    const K = PANEL(0.622, 0.727, 0.57, 0.12, -0.1); b.add('hard', box(0.13, 0.052, 0.07, 0.01, 4), 0.002, 0, -0.036, K); b.add('satin', new THREE.TorusGeometry(0.0188, 0.0016, 10, 44), 0, 0, 0.0005, K); b.add('black', cyl(0.0165, 0.018, 0.006), 0, 0, 0.002, K); b.add('black', box(0.0075, 0.031, 0.013, 0.003), 0, 0, 0.0085, K); b.add('white', box(0.0012, 0.008, 0.0008, 0.0003), 0, 0.0095, 0.0154, K);
+    const K = PANEL(0.622, 0.727, 0.57, 0.12, -0.1); b.add('hard', box(0.13, 0.052, 0.07, 0.01, 4), 0.002, 0, -0.036, K); b.add('satin', torus(0.0188, 0.0016, 10, 44), 0, 0, 0.0005, K); b.add('black', cyl(0.0165, 0.018, 0.006), 0, 0, 0.002, K); b.add('black', box(0.0075, 0.031, 0.013, 0.003), 0, 0, 0.0085, K); b.add('white', box(0.0012, 0.008, 0.0008, 0.0003), 0, 0.0095, 0.0154, K);
   }
 
   protected cluster() {
@@ -133,7 +133,7 @@ export class Cabin3 extends CabinBase {
     for (const [n, x, t, hi] of [['tach', -0.077, face({ max: 8, step: 1, minor: 0.25, unit: '1/min × 1000', red: 6.5 }), 8], ['speed', 0.077, face({ max: 320, step: 40, minor: 10, unit: 'km/h' }), 320]] as const) {
       this.dial(g, q, n, x, 0.004, 0.0585, t, 0, hi, 'chrome', 'black');
       // Глубокий колодец с фаской вокруг шкалы
-      q.add('black', new THREE.LatheGeometry(([[0.0612, 0.002], [0.0628, 0.022], [0.0655, 0.0245], [0.0685, 0.022], [0.071, 0]] as P2[]).map(([a, c]) => new THREE.Vector2(a, c)), 60).rotateX(Math.PI / 2), x, 0.004, 0.006); q.add('satin', new THREE.TorusGeometry(0.0655, 0.0011, 8, 72), x, 0.004, 0.0302);
+      q.add('black', lathe(([[0.0612, 0.002], [0.0628, 0.022], [0.0655, 0.0245], [0.0685, 0.022], [0.071, 0]] as P2[]).map(([a, c]) => new THREE.Vector2(a, c)), 60).rotateX(Math.PI / 2), x, 0.004, 0.006); q.add('satin', torus(0.0655, 0.0011, 8, 72), x, 0.004, 0.0302);
       const d = new THREE.Group(), k = new Build<M3>(this.m); d.position.set(x, 0.004 - 0.037, 0.0013); g.add(d); this.dial(d, k, n === 'tach' ? 'temp' : 'fuel', 0, 0, 0.0165, n === 'tach' ? mini('°C', ['50', '90', '130'], 0.8) : mini('FUEL', ['0', '½', '1'], undefined), 0, 1, 'black', 'black'); k.into(d);
     }
     this.dials.fuel.set(0.72);
@@ -164,7 +164,7 @@ export class Cabin3 extends CabinBase {
     put('piano', box(0.212, 0.097, 0.007, 0.004), 0, -0.0375, 0.0018); for (const s of [-1, 1]) for (let i = 0; i < 4; i++) put('hard', box(0.026, 0.0125, 0.004, 0.0016), s * 0.0855, 0.0005 - i * 0.0158, 0.0055);
     for (const s of [-1, 1]) { put('satin', cyl(0.0122, 0.0128, 0.004), s * 0.0855, -0.0705, 0.0062); put('black', cyl(0.0102, 0.0112, 0.012), s * 0.0855, -0.0705, 0.0102); put('white', box(0.001, 0.005, 0.0008, 0.0003), s * 0.0855, -0.0655, 0.0165); }
     // Климат: две ручки с кольцом, два окошка, ряд клавиш
-    put('hard', box(0.212, 0.046, 0.006, 0.003), 0, -0.1125, 0.0015); for (const s of [-1, 1]) { put('satin', new THREE.TorusGeometry(0.0172, 0.0015, 10, 44), s * 0.0835, -0.1125, 0.0052); put('black', cyl(0.0145, 0.0162, 0.014), s * 0.0835, -0.1125, 0.009); for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; put('hard', box(0.0012, 0.0016, 0.011, 0.0004, 1), s * 0.0835 + Math.cos(a) * 0.0155, -0.1125 + Math.sin(a) * 0.0155, 0.0095); } }
+    put('hard', box(0.212, 0.046, 0.006, 0.003), 0, -0.1125, 0.0015); for (const s of [-1, 1]) { put('satin', torus(0.0172, 0.0015, 10, 44), s * 0.0835, -0.1125, 0.0052); put('black', cyl(0.0145, 0.0162, 0.014), s * 0.0835, -0.1125, 0.009); for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; put('hard', box(0.0012, 0.0016, 0.011, 0.0004, 1), s * 0.0835 + Math.cos(a) * 0.0155, -0.1125 + Math.sin(a) * 0.0155, 0.0095); } }
     for (let i = 0; i < 6; i++) put('black', box(0.0178, 0.0105, 0.004, 0.0014), -0.0485 + i * 0.0194, -0.1255, 0.0048);
     this.print(S, 0.224, 0.176, 0, -0.052, 0.0088, 1792, 0.85, (c) => {
       const X = (x: number) => (x + 0.112) * 8000, Y = (y: number) => (0.036 - y) * 8000, T = (s: string, x: number, y: number, f: string, col = '#e9edf1', al: CanvasTextAlign = 'center') => { c.font = f; c.fillStyle = col; c.textAlign = al; c.fillText(s, x, y); }; c.textBaseline = 'middle'; c.lineCap = c.lineJoin = 'round';
@@ -190,7 +190,7 @@ export class Cabin3 extends CabinBase {
     const C = (a: number): P2 => { const r = rad(a); return [Math.cos(a) * r, Math.sin(a) * r]; }, N = (a: number): P2 => { const p = C(a - 0.01), q = C(a + 0.01), l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(q[1] - p[1]) / l, -(q[0] - p[0]) / l]; };
     const thick = (a: number) => 0.0148 + 0.0022 * (Math.exp(-(((a - 0.62) / 0.16) ** 2)) + Math.exp(-(((a - (Math.PI - 0.62)) / 0.16) ** 2))), rim = (a0: number, a1: number, m: M3, n: number) => b.add(m, surf(n, 18, (u, v) => { const a = lerp(a0, a1, u), f = v * Math.PI * 2, c = C(a), q = N(a), r = thick(a) * (1 + 0.05 * Math.cos(f * 2)); return [c[0] + q[0] * Math.cos(f) * r, c[1] + q[1] * Math.cos(f) * r, Math.sin(f) * r * 1.1]; }, m === 'perf' ? 14 : 19));
     const e = 0.86, g = -0.62; rim(e, Math.PI - e, 'hide', 40); rim(g, e, 'perf', 40); rim(Math.PI - e, Math.PI - g, 'perf', 40); rim(Math.PI - g, 2 * Math.PI + g, 'hide', 60);
-    for (const a of [e, g, Math.PI - e, Math.PI - g]) { const c = C(a), q = N(a); b.add('dark', new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 20 }, (_, i) => { const f = (i / 20) * Math.PI * 2, r = thick(a) * (1 + 0.05 * Math.cos(f * 2)); return new THREE.Vector3(c[0] + q[0] * Math.cos(f) * r, c[1] + q[1] * Math.cos(f) * r, Math.sin(f) * r * 1.1); }), true), 40, 0.0006, 5, true)); }
+    for (const a of [e, g, Math.PI - e, Math.PI - g]) { const c = C(a), q = N(a); b.add('dark', pipe(new THREE.CatmullRomCurve3(Array.from({ length: 20 }, (_, i) => { const f = (i / 20) * Math.PI * 2, r = thick(a) * (1 + 0.05 * Math.cos(f * 2)); return new THREE.Vector3(c[0] + q[0] * Math.cos(f) * r, c[1] + q[1] * Math.cos(f) * r, Math.sin(f) * r * 1.1); }), true), 40, 0.0006, 5, true)); }
     b.stitch((t) => { const a = t * Math.PI * 2, c = C(a), q = N(a), r = thick(a); return [c[0] - q[0] * r * 0.9, c[1] - q[1] * r * 0.9, r * 0.56]; }, 120, 0.0008, 0.0046);
     this.hub(b, w); b.into(w); this.group.add(w); this.column();
   }
@@ -198,7 +198,7 @@ export class Cabin3 extends CabinBase {
     const R = 0.182;
     // Подушка: сверху шире, снизу сходится
     b.add('hide', surf(90, 18, (u, v) => { const a = u * Math.PI * 2, n = 3.2, c = Math.cos(a), s = Math.sin(a), l = (Math.abs(c) ** n + Math.abs(s) ** n) ** (-1 / n), y = s * l * 0.056 * v; return [c * l * v * (0.068 + 0.17 * y), y + 0.002, 0.024 * (1 - v ** 8) + 0.007 * (1 - v * v)]; }, 19)); b.add('black', cyl(0.058, 0.048, 0.03, 40), 0, 0, -0.012);
-    b.add('chrome', new THREE.TorusGeometry(0.0205, 0.0012, 8, 52), 0, 0.004, 0.0308); b.add('piano', cyl(0.0198, 0.0204, 0.002, 48), 0, 0.004, 0.0305);
+    b.add('chrome', torus(0.0205, 0.0012, 8, 52), 0, 0.004, 0.0308); b.add('piano', cyl(0.0198, 0.0204, 0.002, 48), 0, 0.004, 0.0305);
     // Боковые спицы и клавиши в сатиновой рамке
     for (const s of [-1, 1]) {
       const at = (t: number, q: number, lift = 0): P3 => [s * lerp(0.05, R - 0.006, t), 0.004 + q - 0.004 * t, lerp(0.014, 0.002, t ** 0.8) + lift], half = (t: number) => lerp(0.034, 0.0215, clamp(t / 0.6, 0, 1)) + 0.016 * clamp((t - 0.68) / 0.32, 0, 1) ** 2;
@@ -237,13 +237,13 @@ export class Cabin3 extends CabinBase {
     b.add('hard', surf(16, 60, (u, v) => { const z = lerp(0.56, -0.7, v), q = 2 * u - 1; return [q * wd(z), H(z) + 0.006 * (1 - q ** 8), z]; }, 9));
     const T = (y: number, z: number, sl: number) => new THREE.Matrix4().makeRotationX(-sl).setPosition(0, y, z);
     b.add('dark', box(0.14, 0.008, 0.075, 0.004), 0, 0, 0, T(0.532, 0.44, 0.5)); b.add('satin', frame(0.142, 0.077, 0.012, 0.0014).rotateX(-Math.PI / 2), 0, 0.004, 0, T(0.532, 0.44, 0.5));
-    for (let i = 0; i < 9; i++) b.add('rubber', box(0.0035, 0.003, 0.056, 0.001), (i - 4) * 0.013, 0.005, -0.002, T(0.532, 0.44, 0.5)); for (const z of [0.075, -0.015]) { b.add('satin', new THREE.TorusGeometry(0.0385, 0.0016, 8, 48).rotateX(Math.PI / 2), 0, H(z) + 0.0075, z); b.add('dark', new THREE.CylinderGeometry(0.037, 0.037, 0.002, 40), 0, H(z) + 0.0068, z); }
+    for (let i = 0; i < 9; i++) b.add('rubber', box(0.0035, 0.003, 0.056, 0.001), (i - 4) * 0.013, 0.005, -0.002, T(0.532, 0.44, 0.5)); for (const z of [0.075, -0.015]) { b.add('satin', torus(0.0385, 0.0016, 8, 48).rotateX(Math.PI / 2), 0, H(z) + 0.0075, z); b.add('dark', drum(0.037, 0.037, 0.002, 40), 0, H(z) + 0.0068, z); }
     b.add('hide', box(0.15, 0.06, 0.26, 0.022, 5), 0, 0.51, -0.5); b.stitch((t) => [0.055, 0.5405, lerp(-0.39, -0.61, t)], 22, 0.0009, 0.006); b.stitch((t) => [-0.055, 0.5405, lerp(-0.39, -0.61, t)], 22, 0.0009, 0.006);
     // Рычаг: чехол со складками и красной строчкой, рукоять с алюминиевой шапкой
     const s = this.shifter, q = new Build<M3>(this.m), sy = 0.484, sz = 0.245; s.position.set(0, sy, sz); b.add('satin', frame(0.112, 0.128, 0.022, 0.0042).rotateX(-Math.PI / 2), 0, 0, 0, T(sy, sz, 0.2));
     const boot = (u: number, v: number): P3 => { const a = u * Math.PI * 2, r = lerp(0.054, 0.0125, v ** 0.62) + 0.0032 * Math.sin(v * 22 + Math.sin(a * 2) * 1.5) * (1 - v) + 0.002 * Math.sin(a * 5 + v * 7) * (1 - v), n = lerp(5, 2, Math.min(1, v * 2)), c = Math.cos(a), d = Math.sin(a), l = (Math.abs(c) ** n + Math.abs(d) ** n) ** (-1 / n); return [c * l * r, v * 0.092 + 0.2 * d * l * r * (1 - v), d * l * r]; };
     q.add('hide', surf(60, 30, boot, 9)); for (const k of [0.125, 0.375, 0.625, 0.875]) q.stitch((t) => { const p = boot(k, lerp(0.04, 0.9, t)); return [p[0] * 1.02, p[1], p[2] * 1.02]; }, 12, 0.0009, 0.005);
-    q.add('satin', cyl(0.0115, 0.0125, 0.012).rotateX(Math.PI / 2), 0, 0.098, 0); q.add('hide', new THREE.LatheGeometry(([[0.0105, 0], [0.0125, 0.012], [0.0165, 0.03], [0.0225, 0.05], [0.0235, 0.064], [0.0205, 0.0735]] as P2[]).map(([x, y]) => new THREE.Vector2(x, y)), 36), 0, 0.1, 0); q.add('satin', new THREE.LatheGeometry(([[0.0212, 0], [0.0205, 0.004], [0.0165, 0.0068], [0, 0.0078]] as P2[]).map(([x, y]) => new THREE.Vector2(x, y)), 36), 0, 0.172, 0); q.into(s); this.group.add(s);
+    q.add('satin', cyl(0.0115, 0.0125, 0.012).rotateX(Math.PI / 2), 0, 0.098, 0); q.add('hide', lathe(([[0.0105, 0], [0.0125, 0.012], [0.0165, 0.03], [0.0225, 0.05], [0.0235, 0.064], [0.0205, 0.0735]] as P2[]).map(([x, y]) => new THREE.Vector2(x, y)), 36), 0, 0.1, 0); q.add('satin', lathe(([[0.0212, 0], [0.0205, 0.004], [0.0165, 0.0068], [0, 0.0078]] as P2[]).map(([x, y]) => new THREE.Vector2(x, y)), 36), 0, 0.172, 0); q.into(s); this.group.add(s);
     const t = canvas(128, 128, (c) => { c.strokeStyle = c.fillStyle = '#17181a'; c.lineWidth = 5; c.beginPath(); for (const x of [30, 54, 78, 102]) { c.moveTo(x, x === 30 ? 64 : 42); c.lineTo(x, x === 30 ? 42 : 86); } c.moveTo(30, 64); c.lineTo(102, 64); c.stroke(); c.font = '700 21px Arial, sans-serif'; c.textAlign = 'center'; ['R', '1', '3', '5'].forEach((d, i) => c.fillText(d, 30 + i * 24, 35)); ['2', '4', '6'].forEach((d, i) => c.fillText(d, 54 + i * 24, 107)); }), km = new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.5 }); this.own.push(km); const cap = new THREE.Mesh(new THREE.CircleGeometry(0.0165, 28).rotateX(-Math.PI / 2).rotateY(Math.PI), km); cap.position.y = 0.1803; s.add(cap);
     const h = this.handle, k = new Build<M3>(this.m); h.position.set(0.045, 0.478, -0.3); k.add('hide', box(0.027, 0.031, 0.17, 0.012, 5), 0, 0.01, 0.08); k.add('satin', box(0.0275, 0.0315, 0.012, 0.006), 0, 0.01, 0.168); k.add('satin', cyl(0.0065, 0.0065, 0.014, 14), 0, 0.013, 0.18); k.stitch((u) => [0, 0.0262, lerp(0.01, 0.15, u)], 15, 0.0009, 0.005); k.into(h); this.group.add(h);
   }
@@ -256,7 +256,7 @@ export class Cabin3 extends CabinBase {
       const w = 0.235, bulge = (s: number, m = false) => (m ? 0.004 * Math.abs(Math.cos(s * 7.6)) : 0.062 * Math.sin(((Math.abs(s) - 0.6) / 0.4) * Math.PI) ** 0.8), P = (s: number, v: number, m = false): P3 => { const [z, y] = seat(v); return [x + s * w, y + bulge(s, m) - 0.05 * Math.abs(s) ** 9, z]; }, B = (s: number, v: number, m = false): P3 => { const [z, y] = back(v); return [x + s * w * (1 - 0.14 * clamp((y - 0.6) / 0.3, 0, 1)), y, z + (v < 0.55 ? bulge(s, m) : -0.01)]; };
       for (const [m, a, c] of [[mid, -0.6, 0.6], [side, -1, -0.6], [side, 0.6, 1]] as const) { b.add(m, surf(20, 24, (u, v) => P(lerp(a, c, u), v, m === mid), 11)); b.add(m, surf(20, 34, (u, v) => B(lerp(a, c, u), v, m === mid), 11)); }
       for (const s of [-1, 1]) { b.stitch((t) => { const p = P(s * 0.6, lerp(0.2, 0.98, t)); return [p[0], p[1] + 0.003, p[2]]; }, 44, 0.0009, 0.006); b.stitch((t) => { const p = B(s * 0.6, lerp(0.03, 0.5, t)); return [p[0], p[1], p[2] + 0.004]; }, 48, 0.0009, 0.006); }
-      b.add(side, box(0.25, 0.14, 0.085, 0.036, 5), x, 0.968, -0.56); for (const s of [-1, 1]) b.add('chrome', new THREE.CylinderGeometry(0.005, 0.005, 0.07, 10), x + s * 0.055, 0.9, -0.55);
+      b.add(side, box(0.25, 0.14, 0.085, 0.036, 5), x, 0.968, -0.56); for (const s of [-1, 1]) b.add('chrome', drum(0.005, 0.005, 0.07, 10), x + s * 0.055, 0.9, -0.55);
       // Ремень на стойке
       const o = Math.sign(x); b.add('black', surf(3, 14, (u, v) => [o * lerp(0.655, 0.6, v) + (u - 0.5) * 0.004, lerp(1.02, 0.34, v), -0.56 + (u - 0.5) * 0.045], 6));
     }
@@ -276,9 +276,9 @@ export class Cabin3 extends CabinBase {
     const tz: P2[] = [[0.42, 0.742], [0.44, 0.728], [0.4, 0.62], [0.375, 0.602], [0.255, 0.602], [0.235, 0.62], [0.2, 0.735], [0.215, 0.752]], ring = new THREE.CatmullRomCurve3(tz.map(([z, y]) => new THREE.Vector3(s * (X(y) - 0.011), y, z)), true, 'catmullrom', 0.25), c = new THREE.Vector3(), d = new THREE.Vector3();
     b.add('satin', surf(120, 10, (u, v) => { ring.getPointAt(u % 1, c); d.set(0, c.y - 0.677, c.z - 0.322).normalize(); const a = v * Math.PI * 2, q = Math.cos(a) * 0.0105; return [c.x + s * Math.sin(a) * 0.0075, c.y + d.y * q, c.z + d.z * q]; }, 6)); const sh = new THREE.Shape(tz.map(([z, y]) => new THREE.Vector2(-z, y))); b.add('dark', new THREE.ShapeGeometry(sh).rotateY(Math.PI / 2), s * 0.6965); b.add('satin', box(0.008, 0.016, 0.085, 0.004), s * 0.683, 0.716, 0.325); b.add('hide', box(0.024, 0.024, 0.15, 0.011, 4), s * 0.676, 0.655, 0.32);
     // Динамик и карман
-    b.add('black', new THREE.CylinderGeometry(0.078, 0.078, 0.004, 44).rotateZ(Math.PI / 2), s * 0.7035, 0.4, 0.38); b.add('satin', new THREE.TorusGeometry(0.079, 0.0022, 8, 52).rotateY(Math.PI / 2), s * 0.702, 0.4, 0.38); for (let r = 1; r < 6; r++) b.add('hard', new THREE.TorusGeometry(r * 0.0135, 0.0012, 6, 40).rotateY(Math.PI / 2), s * 0.7012, 0.4, 0.38); b.add('hard', surf(30, 10, (u, v) => { const z = lerp(-0.4, 0.26, u); return [s * (0.72 - 0.05 * Math.sin(v * Math.PI * 0.5) * Math.min(1, Math.min(u, 1 - u) * 8)), lerp(0.26, 0.38, v), z]; }, 9));
+    b.add('black', drum(0.078, 0.078, 0.004, 44).rotateZ(Math.PI / 2), s * 0.7035, 0.4, 0.38); b.add('satin', torus(0.079, 0.0022, 8, 52).rotateY(Math.PI / 2), s * 0.702, 0.4, 0.38); for (let r = 1; r < 6; r++) b.add('hard', torus(r * 0.0135, 0.0012, 6, 40).rotateY(Math.PI / 2), s * 0.7012, 0.4, 0.38); b.add('hard', surf(30, 10, (u, v) => { const z = lerp(-0.4, 0.26, u); return [s * (0.72 - 0.05 * Math.sin(v * Math.PI * 0.5) * Math.min(1, Math.min(u, 1 - u) * 8)), lerp(0.26, 0.38, v), z]; }, 9));
     // Уголок зеркала с пищалкой
-    b.add('hard', surf(12, 12, (u, v) => { const z = lerp(0.512, 0.735, u), y = lerp(0.795, lerp(0.935, 0.83, u), v); return [s * (0.755 - 0.32 * (y - 0.8) - 0.18 * (z - 0.51)), y, z]; }, 9)); const Q = new THREE.Matrix4().makeRotationY((-s * Math.PI) / 2 - s * 0.17).setPosition(s * 0.7235, 0.853, 0.575); b.add('satin', new THREE.TorusGeometry(0.0205, 0.0013, 8, 36), 0, 0, 0.001, Q); b.add('black', new THREE.CircleGeometry(0.0198, 28), 0, 0, 0.0008, Q);
+    b.add('hard', surf(12, 12, (u, v) => { const z = lerp(0.512, 0.735, u), y = lerp(0.795, lerp(0.935, 0.83, u), v); return [s * (0.755 - 0.32 * (y - 0.8) - 0.18 * (z - 0.51)), y, z]; }, 9)); const Q = new THREE.Matrix4().makeRotationY((-s * Math.PI) / 2 - s * 0.17).setPosition(s * 0.7235, 0.853, 0.575); b.add('satin', torus(0.0205, 0.0013, 8, 36), 0, 0, 0.001, Q); b.add('black', new THREE.CircleGeometry(0.0198, 28), 0, 0, 0.0008, Q);
     b.into(g); this.group.add(g); this.doors.push(g);
     const k = new Build<M3>(this.m); k.add('hard', surf(6, 10, (u, v) => [s * (lerp(0.703, 0.682, u) - 0.045 * v ** 3), lerp(0.862, 0.16, v), lerp(0.532, 0.74, u)], 9)); k.add('rubber', tube([[s * 0.704, 0.79, 0.532], [s * 0.7, 0.5, 0.532], [s * 0.675, 0.25, 0.532]], 0.0055, 16)); k.add('hard', surf(4, 12, (u, v) => { const x = 0.703 - 0.045 * v ** 3; return [s * lerp(x, 0.78, u), lerp(0.8, 0.16, v), 0.5325]; }, 9)); k.add('rubber', tube([[s * 0.724, 0.79, 0.7], [s * 0.72, 0.853, 0.665], [s * 0.708, 0.9, 0.555]], 0.014, 20)); k.into(this.group);
   }
@@ -299,8 +299,8 @@ export class Cabin3 extends CabinBase {
     const tilt = (x: number, z: number, d = 0) => { const e = 0.02, q = new THREE.Vector3((roofY(x + e, z) - roofY(x - e, z)) / (2 * e), -1, (roofY(x, z + e) - roofY(x, z - e)) / (2 * e)).normalize(), X = new THREE.Vector3(1, 0, 0).addScaledVector(q, -q.x).normalize(); return new THREE.Matrix4().makeBasis(X, q, new THREE.Vector3().crossVectors(X, q)).setPosition(x, roofY(x, z) - d, z); };
     for (const s of [1, -1]) {
       const T = tilt(s * 0.32, 0.2, 0.009), w = 0.35, d = 0.13; b.add('plain', new THREE.ExtrudeGeometry(new THREE.Shape(rrect(w, d, 0.026).map(([q, r]) => new THREE.Vector2(q, r))), { depth: 0.002, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 4 }).rotateX(Math.PI / 2), 0, 0.004, 0, T, 8);
-      const f = rrect(w - 0.014, d - 0.014, 0.02), cp = new THREE.CurvePath<THREE.Vector3>(); f.forEach(([q], i) => { const r = f[(i + 1) % f.length]; cp.add(new THREE.LineCurve3(new THREE.Vector3(q, 0.0072, f[i][1]), new THREE.Vector3(r[0], 0.0072, r[1]))); }); b.add('seam', new THREE.TubeGeometry(cp, 200, 0.0008, 5, true), 0, 0, 0, T);
-      b.add('plain', box(0.13, 0.003, 0.07, 0.0014), 0, 0.0066, 0.005, T); b.add('seam', frame(0.13, 0.07, 0.008, 0.0009).rotateX(Math.PI / 2), 0, 0.0082, 0.005, T); b.add('plain', new THREE.CylinderGeometry(0.009, 0.011, 0.012, 20), s * 0.17, 0.002, -0.064, T);
+      const f = rrect(w - 0.014, d - 0.014, 0.02), cp = new THREE.CurvePath<THREE.Vector3>(); f.forEach(([q], i) => { const r = f[(i + 1) % f.length]; cp.add(new THREE.LineCurve3(new THREE.Vector3(q, 0.0072, f[i][1]), new THREE.Vector3(r[0], 0.0072, r[1]))); }); b.add('seam', pipe(cp, 200, 0.0008, 5, true), 0, 0, 0, T);
+      b.add('plain', box(0.13, 0.003, 0.07, 0.0014), 0, 0.0066, 0.005, T); b.add('seam', frame(0.13, 0.07, 0.008, 0.0009).rotateX(Math.PI / 2), 0, 0.0082, 0.005, T); b.add('plain', drum(0.009, 0.011, 0.012, 20), s * 0.17, 0.002, -0.064, T);
     }
     // Потолочная консоль: два плафона для чтения, клавиши, ниша для очков
     const Q = tilt(0, 0.165, 0.004); b.add('plain', box(0.13, 0.016, 0.17, 0.008, 4), 0, 0.002, 0, Q); for (const s of [-1, 1]) { b.add('lens', box(0.042, 0.004, 0.05, 0.002), s * 0.034, 0.0095, 0.035, Q); b.add('seam', frame(0.043, 0.051, 0.006, 0.0008).rotateX(Math.PI / 2), s * 0.034, 0.0102, 0.035, Q); b.add('hard', box(0.018, 0.005, 0.012, 0.002), s * 0.034, 0.0105, -0.005, Q); } b.add('seam', frame(0.1, 0.055, 0.01, 0.0008).rotateX(Math.PI / 2), 0, 0.0102, -0.05, Q);

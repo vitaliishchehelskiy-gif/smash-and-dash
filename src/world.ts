@@ -10,6 +10,7 @@ import { Drift } from './drift.ts';
 import { asphaltN, asphaltR, canvas, data, extend, grassMap, gray, noise, normalMap, roadTexture, type Patch, type Slot } from './surface.ts';
 import { facadeExtras, Life, paintGeo, props } from './city.ts';
 import { photo } from './tex.ts';
+import { dust, later } from './tier.ts';
 import { broadleaf, woods } from './trees.ts';
 
 const CH = 40, N = 11, ROWS = 11; // длина куска дороги, число кусков, рядов вершин в куске
@@ -20,7 +21,7 @@ function walkTexture() {
   const r = makeRng(9);
   return canvas(1024, 1024, (c) => { // 4×4 плиты, у каждой свой тон, пятна и трещины
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const v = 128 + r() * 22; c.fillStyle = `rgb(${v},${v - 2},${v - 7})`; c.fillRect(i * 256, j * 256, 256, 256); }
-    for (let i = 0; i < 60000; i++) { const v = 70 + r() * 130; c.fillStyle = `rgba(${v},${v},${v - 6},.22)`; c.fillRect(r() * 1024, r() * 1024, 2, 1.5); }
+    const [n, k] = dust(60000); for (let i = 0; i < n; i++) { const v = 70 + r() * 130; c.fillStyle = `rgba(${v},${v},${v - 6},.22)`; c.fillRect(r() * 1024, r() * 1024, 2 * k, 1.5 * k); }
     for (let i = 0; i < 40; i++) { const x = 100 + r() * 824, y = 100 + r() * 824, q = 15 + r() * 85, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, `rgba(50,45,38,${0.06 + r() * 0.14})`); g.addColorStop(1, 'rgba(50,45,38,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }
     for (let i = 0; i < 90; i++) { c.fillStyle = 'rgba(40,38,36,.5)'; c.beginPath(); c.arc(r() * 1024, r() * 1024, 1.5 + r() * 3, 0, 7); c.fill(); }
     c.strokeStyle = 'rgba(48,45,41,.7)'; c.lineWidth = 5; for (let i = 0; i <= 4; i++) { c.beginPath(); c.moveTo(i * 256, 0); c.lineTo(i * 256, 1024); c.moveTo(0, i * 256); c.lineTo(1024, i * 256); c.stroke(); }
@@ -75,7 +76,7 @@ function shops() {
       const dirt = c.createLinearGradient(0, 226, 0, 256); dirt.addColorStop(0, 'rgba(20,17,14,0)'); dirt.addColorStop(1, 'rgba(20,17,14,.6)'); c.fillStyle = dirt; c.fillRect(x, 226, 256, 30);
     }
   });
-  const rough = data(gray(512, 128, 200, (c) => { for (let i = 0; i < 4; i++) { c.fillStyle = 'rgb(18,18,18)'; for (const [a, w] of [[14, 86], [113, 30], [156, 86]]) c.fillRect((i * 256 + a) / 2, 34, w / 2, 78); } }));
+  const rough = later(() => data(gray(512, 128, 200, (c) => { for (let i = 0; i < 4; i++) { c.fillStyle = 'rgb(18,18,18)'; for (const [a, w] of [[14, 86], [113, 30], [156, 86]]) c.fillRect((i * 256 + a) / 2, 34, w / 2, 78); } })));
   return { map, rough };
 }
 
@@ -101,8 +102,8 @@ const roadLite: Patch = [
   ['normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));'], roadPatch[3]];
 const walkPatch: Patch = [['map_fragment', 'diffuseColor.rgb *= mix(.62, .98, ns(vW.xz * .21) * .6 + ns(vW.xz * 1.1) * .4);'], ['aomap_fragment', 'reflectedLight.indirectDiffuse *= .8;']];
 
-/** Небо рисуется один раз в текстуру: фон и отражения на кузове. land — за городом: на горизонте холмы, в отражениях нет домов. land = 2 — снежные горы */
-export function makeSky(renderer: THREE.WebGLRenderer, land = 0) {
+/** Небо рисуется один раз в текстуру: фон и отражения на кузове. rich — с отражениями, без них картинка вчетверо меньше. land — за городом: на горизонте холмы, в отражениях нет домов. land = 2 — снежные горы */
+export function makeSky(renderer: THREE.WebGLRenderer, land = 0, rich = true) {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: SUN }, haze: { value: HAZE }, city: { value: 0 }, soft: { value: 0 }, near: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -123,14 +124,15 @@ export function makeSky(renderer: THREE.WebGLRenderer, land = 0) {
         gl_FragColor=vec4(mix(c, vec3(dot(c,vec3(.3,.55,.15))), soft),1.); }`,
   });
   const s = new THREE.Scene(), box = new THREE.Mesh(new THREE.SphereGeometry(5, 48, 24), mat); s.add(box);
-  const rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  new THREE.CubeCamera(0.1, 10, rt).update(renderer, s);
+  const cube = (n: number, mips: boolean) => { const t = new THREE.WebGLCubeRenderTarget(n, { type: THREE.HalfFloatType, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, depthBuffer: false }); new THREE.CubeCamera(0.1, 10, t).update(renderer, s); return t; };
+  const free = () => { mat.dispose(); box.geometry.dispose(); photo('clouds').dispose(); if (land) photo(land > 1 ? 'peaks' : 'hills').dispose(); }, rt = cube(rich ? 1024 : 512, rich); // исходные картинки в видеопамяти больше не нужны
+  if (!rich) { free(); return { background: rt.texture, shine: null, env: null, dispose: () => rt.dispose() }; }
   mat.uniforms.city.value = land ? 0 : 1; mat.uniforms.near.value = 1;
-  const sharp = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); new THREE.CubeCamera(0.1, 10, sharp).update(renderer, s); mat.uniforms.near.value = 0;
+  const sharp = cube(512, true); mat.uniforms.near.value = 0;
   mat.uniforms.soft.value = 0.45; // свет от неба белее самого неба, иначе асфальт синий
-  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(s, 0, 0.1, 20).texture;
-  pm.dispose(); mat.dispose(); box.geometry.dispose();
-  return { background: rt.texture, shine: sharp.texture, env };
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(s, 0, 0.1, 20);
+  pm.dispose(); free();
+  return { background: rt.texture, shine: sharp.texture as THREE.Texture | null, env: env.texture as THREE.Texture | null, dispose: () => { rt.dispose(); sharp.dispose(); env.dispose(); } };
 }
 
 // Вдали вместо объёмного дерева его снимок: разницы не видно, а рисовать в десятки раз легче
@@ -138,6 +140,24 @@ const FAR: Record<string, string>[] = [{}, { pine: 'far1', tree: 'far0', birch: 
 /** Пока предметы не расставлены, не рисуем их (иначе первый кадр рисует все деревья в одной точке). Листва после земли: закрытое холмами не считается */
 const ready = (inst: { mesh: THREE.InstancedMesh }[]) => { for (const { mesh } of inst) { mesh.count = 0; mesh.renderOrder = (mesh.material as THREE.Material).alphaTest > 0 ? 1 : 0; } };
 const HEIGHT = [18, 27, 44, 14, 60, 22];
+/** Что ставится вместе с предметом: витрины под дом, рама под щит. У разных домов они одинаковые и рисуются одним заходом */
+const ALSO: Record<string, string> = { b0: 'shop0', b1: 'shop1', b2: 'shop2', b3: 'shop0', b4: 'shop1', b5: 'shop2', ad0: 'adf', ad1: 'adf', ad2: 'adf' };
+/** Вся земля карты одной сеткой: вместо двух-трёх заходов на каждый кусок дороги — столько на всю дорогу. Куски остаются заготовками, на экран не выводятся */
+class Floor {
+  readonly mesh: THREE.Mesh; private at = new THREE.Vector3(1e9, 0, 0); private chunks: { mesh: THREE.Mesh; idx: number }[];
+  constructor(group: THREE.Group, chunks: { mesh: THREE.Mesh; idx: number }[]) {
+    this.chunks = chunks; const src = chunks[0].mesh.geometry, V = src.attributes.position.count, n = chunks.length, g = new THREE.BufferGeometry(), idx: number[] = [], from = src.index!;
+    for (const [k, s] of [['position', 3], ['normal', 3], ['uv', 2]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(V * n * s), s));
+    for (const { start, count, materialIndex } of src.groups) { const st = idx.length; for (let c = 0; c < n; c++) for (let i = start; i < start + count; i++) idx.push(from.getX(i) + c * V); g.addGroup(st, idx.length - st, materialIndex); }
+    g.setIndex(idx); this.mesh = new THREE.Mesh(g, chunks[0].mesh.material); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; group.add(this.mesh); for (const c of chunks) c.mesh.removeFromParent();
+  }
+  dress() { this.mesh.material = this.chunks[0].mesh.material; }
+  /** Переносит в общую сетку перестроенные куски. Начало координат едет за машиной, иначе вдали от старта дорога дрожит */
+  sync(fresh: number[]) {
+    if (!fresh.length) return; const o = this.chunks[fresh[0]].mesh.position, all = this.at.distanceToSquared(o) > 1.5e6 || fresh.length > 3; if (all) this.at.copy(o); this.mesh.position.copy(this.at);
+    for (const i of all ? this.chunks.keys() : fresh) { const { mesh } = this.chunks[i], x = mesh.position.x - this.at.x, z = mesh.position.z - this.at.z; for (const k of ['position', 'normal', 'uv']) { const a = mesh.geometry.attributes[k].array, t = this.mesh.geometry.attributes[k] as THREE.BufferAttribute, to = t.array, st = i * a.length; to.set(a, st); if (k === 'position') for (let j = 0; j < a.length; j += 3) { to[st + j] += x; to[st + j + 2] += z; } if (!all) t.addUpdateRange(st, a.length); t.needsUpdate = true; } }
+  }
+}
 const CARC = [0xa9adb1, 0x6a2028, 0x2a3c58, 0x25282c, 0x8d8f90, 0x3f4a44, 0xc9c6be], FLAGC = [0x74302a, 0x2c4663, 0x8a6d38, 0x3b5746];
 export class World {
   group = new THREE.Group();
@@ -146,23 +166,23 @@ export class World {
   inst: { kind: string; mesh: THREE.InstancedMesh }[] = [];
   private slots = new Map<number, Slot[]>();
   private f = { x: 0, z: 0, h: 0, k: 0 };
-  private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: THREE.Material; low: THREE.Material }[] = [];
+  private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: () => THREE.Material; low: THREE.Material }[] = []; private floors = new Map<unknown, Floor>();
   private dir = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
-  private ground: THREE.Material[] = []; private grounds: THREE.Material[][] = [];
+  private ground: THREE.Material[] = []; private grounds: (() => THREE.Material[])[] = [];
   private lands: (Country | Mountain | Drift | undefined)[] = []; private get land() { return this.lands[this.map]; } private map = 0; private q = 2; private makeLand!: (map: number) => Country | Mountain | Drift;
   life: Life; seed = 1; count = N; private near = 6;
   /** 0 — без теней и рельефа, 1 — тени 1024, 2 — тени 2048 */
   quality(q: number) {
-    this.q = q; for (const l of this.lands) l?.quality(q); this.count = q === 0 ? 8 : N; this.near = [3, 5, 6][q]; this.first = -99; this.hemi.intensity = q === 0 ? 1.9 : 0.85;
+    this.q = q; for (const l of this.lands) l?.quality(q); this.count = q < 0 ? 7 : q ? N : 8; this.near = [2, 3, 5, 6][q + 1]; this.first = -99; this.hemi.intensity = q < 1 ? 1.9 : 0.85;
     this.sun.castShadow = q > 0; const m = q > 1 ? 2048 : 1024; if (this.sun.shadow.mapSize.x !== m) { this.sun.shadow.mapSize.set(m, m); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
-    for (const w of this.swap) w.mesh.material = q > 1 ? w.std : w.low;
-    [this.ground[0], this.ground[1]] = this.grounds[q]; for (const c of this.chunks) c.mesh.material = this.ground;
+    for (const w of this.swap) w.mesh.material = q > 1 ? w.std() : w.low;
+    [this.ground[0], this.ground[1]] = this.grounds[Math.max(0, q)](); for (const c of this.chunks) c.mesh.material = this.ground; for (const f of this.floors.values()) f.dress();
   }
   /** 0 — город, 1 — за городом, 2 — серпантин, 3 — дрифт-трасса. Карта строится при первом выборе. После смены нужен setRoad */
   setMap(map: number) {
-    this.map = map; if (map && !this.land) { this.lands[map] = this.makeLand(map); if (map < 3) ready(this.land!.inst.filter((i) => !this.inst.includes(i))); this.land!.quality(this.q); }
+    this.map = map; if (map && !this.land) { this.lands[map] = this.makeLand(map); if (map < 3) ready(this.land!.inst.filter((i) => !this.inst.includes(i))); this.land!.quality(this.q); if (this.land!.chunks.length) this.floors.set(this.land, new Floor(this.group, this.land!.chunks)); }
     const on = new Set((map ? this.land! : this).inst.map((i) => i.mesh)); for (const i of [...this.inst, ...this.lands.flatMap((l) => l?.inst ?? [])]) i.mesh.visible = on.has(i.mesh);
-    for (const c of this.chunks) c.mesh.visible = !map; this.lands.forEach((l, i) => { for (const c of l?.chunks ?? []) c.mesh.visible = i === map; for (const e of l?.extra ?? []) e.visible = i === map; });
+    for (const [l, f] of this.floors) f.mesh.visible = l === (map ? this.land : null); this.lands.forEach((l, i) => { for (const e of l?.extra ?? []) e.visible = i === map; });
     this.hemi.groundColor.set(map === 2 ? 0x7d766b : map ? 0x77735c : 0x6b6258); this.hemi.color.set(map ? 0xc4d8f2 : 0xbfd0ea); this.first = -99;
   }
   /** Карта теней едет за машиной с шагом в тексель, чтобы края не дрожали */
@@ -179,33 +199,33 @@ export class World {
     const sun = (this.sun = new THREE.DirectionalLight(0xffdcae, 5.4)); sun.position.copy(SUN); scene.add(sun, sun.target);
     const sc = sun.shadow.camera; sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 190; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; sun.shadow.radius = 2;
 
-    const road = { map: roadTexture(), normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.92, metalness: 0, envMapIntensity: 0.9 }, walk = { map: walkTexture(), roughness: 0.88, metalness: 0, envMapIntensity: 0.7 };
-    const mats: THREE.Material[] = (this.ground = [
-      extend(new THREE.MeshStandardMaterial(road), 'road', roadPatch),
-      extend(new THREE.MeshStandardMaterial(walk), 'walk', walkPatch),
-      new THREE.MeshLambertMaterial({ map: grassMap(), color: new THREE.Color(1.5, 1.8, 1.1) }),
-    ]);
-    const [r2, w2] = mats, r1 = extend(new THREE.MeshStandardMaterial(road), 'roadLite', roadLite), w1 = new THREE.MeshStandardMaterial({ ...walk, color: 0xd6d6d6 });
-    this.grounds = [[new THREE.MeshLambertMaterial({ map: road.map }), new THREE.MeshLambertMaterial({ map: walk.map, color: 0xd6d6d6 })], [r1, w1], [r2, w2]];
-    for (let i = 0; i < N; i++) { const m = new THREE.Mesh(this.chunkGeo(), mats); m.frustumCulled = false; m.receiveShadow = true; this.group.add(m); this.chunks.push({ mesh: m, idx: -999 }); }
+    const map = roadTexture(), road = later(() => ({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })), walk = { map: walkTexture(), roughness: 0.88, metalness: 0, envMapIntensity: 0.7 };
+    // Материалы среднего и высокого качества создаются, только когда понадобятся: на слабом телефоне их карты рельефа заняли бы память зря
+    this.grounds = [
+      later(() => [new THREE.MeshLambertMaterial({ map }), new THREE.MeshLambertMaterial({ map: walk.map, color: 0xd6d6d6 })]),
+      later(() => [extend(new THREE.MeshStandardMaterial(road()), 'roadLite', roadLite), new THREE.MeshStandardMaterial({ ...walk, color: 0xd6d6d6 })]),
+      later(() => [extend(new THREE.MeshStandardMaterial(road()), 'road', roadPatch), extend(new THREE.MeshStandardMaterial(walk), 'walk', walkPatch)])];
+    this.ground = [...this.grounds[0](), new THREE.MeshLambertMaterial({ map: grassMap(), color: new THREE.Color(1.5, 1.8, 1.1) })];
+    for (let i = 0; i < N; i++) this.chunks.push({ mesh: new THREE.Mesh(this.chunkGeo(), this.ground), idx: -999 }); this.floors.set(null, new Floor(this.group, this.chunks));
 
     // Дома: 6 вариантов, у каждого стена, витрины и карниз
-    const st = shops(), glow = { emissive: 0xffd9a8, emissiveMap: st.map, emissiveIntensity: 0.3 }, shop = new THREE.MeshStandardMaterial({ map: st.map, roughnessMap: st.rough, metalness: 0, envMapIntensity: 1.25, ...glow }), shopLow = new THREE.MeshLambertMaterial({ map: st.map, ...glow });
-    const relief = [facadeMaps(false), facadeMaps(true)];
+    const st = shops(), glow = { emissive: 0xffd9a8, emissiveMap: st.map, emissiveIntensity: 0.3 }, shop = later(() => new THREE.MeshStandardMaterial({ map: st.map, roughnessMap: st.rough(), metalness: 0, envMapIntensity: 1.25, ...glow })), shopLow = new THREE.MeshLambertMaterial({ map: st.map, ...glow });
+    const relief = [later(() => facadeMaps(false)), later(() => facadeMaps(true))];
     const V: [string, string, boolean, number, number, number][] = [['#7d5046', '#b9b0a1', true, 20, 18, 5], ['#a89c86', '#cbc3b2', false, 20, 27, 8], ['#747a80', '#a3aab0', false, 20, 44, 12], ['#94705a', '#beb29f', true, 20, 14, 4], ['#59626c', '#99a3ab', false, 20, 60, 16], ['#6e4540', '#b3a896', true, 20, 22, 6]];
+    const trims = new THREE.MeshLambertMaterial({ vertexColors: true });
     V.forEach(([wall, trim, brick, w, h, floors], i) => {
       const dep = 14, box = new THREE.BoxGeometry(w, h - 4.4, dep).translate(0, 4.4 + (h - 4.4) / 2, 0);
       const uv = box.attributes.uv, nor = box.attributes.normal;
       for (let k = 0; k < uv.count; k++) { const top = Math.abs(nor.getY(k)) > 0.5, side = Math.abs(nor.getX(k)) > 0.5; if (top) uv.setXY(k, 0.02, 0.02); else uv.setXY(k, uv.getX(k) * (side ? 1 : 1.5), (uv.getY(k) * floors) / 4); }
-      const base = new THREE.BoxGeometry(w, 4.4, dep).translate(0, 2.2, 0), bu = base.attributes.uv; for (let k = 0; k < bu.count; k++) bu.setX(k, bu.getX(k) * 0.5 + (i % 3) * 0.25);
       const trimG = [new THREE.BoxGeometry(w + 0.7, 0.9, dep + 1.2).translate(0, h + 0.2, 0), new THREE.BoxGeometry(w + 0.3, 0.4, dep + 0.7).translate(0, 4.5, 0),
         // Пояс, надстройки на крыше, козырьки над витринами
         new THREE.BoxGeometry(w + 0.35, 0.3, dep + 0.5).translate(0, 4.4 + (h - 4.4) * 0.5, 0), new THREE.BoxGeometry(4, 2.4, 4).translate(-w * 0.22, h + 1.6, -2), new THREE.CylinderGeometry(1.3, 1.3, 2.6, 10).translate(w * 0.25, h + 2.6, 1), new THREE.BoxGeometry(2.4, 1, 1.8).translate(w * 0.05, h + 1, 3.4),
         ].map((g) => paintGeo(g, new THREE.Color(trim).getHex())).concat(facadeExtras(w, h, dep, floors, brick, i));
       const maxN = N * 6;
-      const add = (g: THREE.BufferGeometry, m: THREE.Material) => { const im = new THREE.InstancedMesh(g, m, maxN); im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind: 'b' + i, mesh: im }); return im; };
-      const map = facade(wall, trim, brick, i + 20), low = new THREE.MeshLambertMaterial({ map }), std = extend(new THREE.MeshStandardMaterial({ map, ...relief[+brick], metalness: 0, envMapIntensity: 1.05 }), 'wall', wallPatch);
-      this.swap.push({ mesh: add(box, std), std, low }); this.swap.push({ mesh: add(base, shop), std: shop, low: shopLow }); add(mergeGeometries(trimG)!, new THREE.MeshLambertMaterial({ vertexColors: true }));
+      const add = (g: THREE.BufferGeometry, m: THREE.Material, kind = 'b' + i) => { const im = new THREE.InstancedMesh(g, m, maxN); im.frustumCulled = false; im.castShadow = im.receiveShadow = true; im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind, mesh: im }); return im; };
+      const map = facade(wall, trim, brick, i + 20), low = new THREE.MeshLambertMaterial({ map }), std = later(() => extend(new THREE.MeshStandardMaterial({ map, ...relief[+brick](), metalness: 0, envMapIntensity: 1.05 }), 'wall', wallPatch));
+      this.swap.push({ mesh: add(box, low), std, low }); add(mergeGeometries(trimG)!, trims);
+      if (i < 3) { const base = new THREE.BoxGeometry(w, 4.4, dep).translate(0, 2.2, 0), bu = base.attributes.uv; for (let k = 0; k < bu.count; k++) bu.setX(k, bu.getX(k) * 0.5 + i * 0.25); this.swap.push({ mesh: add(base, shopLow, 'shop' + i), std: shop, low: shopLow }); }
     });
     // Дерево, фонарь, знак поворота
     const vc = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -222,7 +242,7 @@ export class World {
     const pole = new THREE.CylinderGeometry(0.05, 0.05, 1.2, 5).translate(0, 0.5, 0); single('pole', pole, new THREE.MeshLambertMaterial({ color: 0x777d85 }), N * 5);
     for (const p of props()) { const im = new THREE.InstancedMesh(p.geo, p.mat, p.n); im.frustumCulled = false; im.castShadow = !!p.shadow; im.receiveShadow = !(p.mat as THREE.MeshBasicMaterial).isMeshBasicMaterial; if (p.tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind: p.kind, mesh: im }); }
     this.life = new Life(this.group);
-    ready(this.inst); this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad\d)$/.test(i.kind)); return map === 3 ? new Drift(this.group, { trunk, crown }) : map === 2 ? new Mountain(this.group, N + 3, shared) : new Country(this.group, N, { trunk, crown }, shared); };
+    ready(this.inst); this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad.)$/.test(i.kind)); return map === 3 ? new Drift(this.group, { trunk, crown }) : map === 2 ? new Mountain(this.group, N + 3, shared) : new Country(this.group, N, { trunk, crown }, shared); };
   }
 
   setRoad(road: Road, seed: number) { this.road = road; this.seed = seed; this.first = -99; this.slots.clear(); this.chunks.forEach((c) => (c.idx = -999)); for (const l of this.lands) l?.set(seed); this.life.reset(); }
@@ -287,21 +307,22 @@ export class World {
     if (first === this.first) return;
     this.first = first; const land = this.land, chunks = land?.chunks ?? this.chunks, inst = land?.inst ?? this.inst;
     const n = chunks.length, count = this.count + n - N; // на серпантине куски длиннее видны поперёк, их больше
-    for (let i = first; i < first + n; i++) { const c = chunks[((i % n) + n) % n]; if (c.idx !== i) { c.idx = i; if (land) land.fill(c.mesh, i, this.road); else this.fill(c.mesh, i); } c.mesh.visible = i < first + count; }
+    const fresh: number[] = []; for (let i = first; i < first + n; i++) { const k = ((i % n) + n) % n, c = chunks[k]; if (c.idx !== i) { c.idx = i; fresh.push(k); if (land) land.fill(c.mesh, i, this.road); else this.fill(c.mesh, i); } } this.floors.get(land ?? null)?.sync(fresh);
     for (const k of this.slots.keys()) if (k < first || k >= first + n) this.slots.delete(k);
-    const cnt: Record<string, number> = {}, m = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const cnt: Record<string, number> = {}, m = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), by = new Map<string, THREE.InstancedMesh[]>(); for (const i of inst) { const l = by.get(i.kind); if (l) l.push(i.mesh); else by.set(i.kind, [i.mesh]); }
     const put = (kind: string, s0: number, d: number, ry: number, sc: number, tint?: number, y = 0, to?: number) => {
       const f = this.road.at(s0, this.f), n = (cnt[kind] = (cnt[kind] ?? -1) + 1);
       P.set(f.x + Math.cos(f.h) * d, 0.1 + y, f.z + Math.sin(f.h) * d); if (s0 < 0) P.z = -s0; q.setFromAxisAngle(up, -f.h + ry); S.setScalar(sc);
       if (to !== undefined) { const e = this.road.at(to, this.f), x = e.x + Math.cos(e.h) * d - P.x, z = e.z + Math.sin(e.h) * d - P.z; q.setFromAxisAngle(up, Math.atan2(x, z)); S.z = Math.hypot(x, z); }
       m.compose(P, q, S);
-      for (const i of inst) if (i.kind === kind && n < i.mesh.instanceMatrix.count) { i.mesh.setMatrixAt(n, m); if (tint !== undefined && i.mesh.instanceColor) i.mesh.setColorAt(n, col.set(tint)); }
+      const set = (kind: string, n: number) => { for (const i of by.get(kind) ?? []) if (n < i.instanceMatrix.count) { i.setMatrixAt(n, m); if (tint !== undefined && i.instanceColor) i.setColorAt(n, col.set(tint)); } };
+      set(kind, n); const also = ALSO[kind]; if (also) set(also, (cnt[also] = (cnt[also] ?? -1) + 1));
     };
     for (let i = first; i < first + count; i++) {
       if (!this.slots.has(i)) this.slots.set(i, land ? land.plan(i) : this.plan(i));
       for (const o of this.slots.get(i)!) if (!o.near || i < first + this.near) put(i < first + this.near ? o.kind : FAR[this.map][o.kind] ?? o.kind, o.s, o.d, o.ry, o.sc, o.tint, o.y, o.to);
       for (let k = 0; k < 4; k++) { const ss = (i + k / 4) * CH, c = this.road.at(ss, this.f).k; if (Math.abs(c) > 0.0022 && (land || !(this.cross(i) && k < 2))) { put('sign', ss, -Math.sign(c) * 8.4, c > 0 ? 0 : Math.PI, 1); put('pole', ss, -Math.sign(c) * 8.4, 0, 1); } }
     }
-    for (const i of inst) { i.mesh.count = Math.min((cnt[i.kind] ?? -1) + 1, i.mesh.instanceMatrix.count); i.mesh.instanceMatrix.needsUpdate = true; if (i.mesh.instanceColor) i.mesh.instanceColor.needsUpdate = true; }
+    for (const { kind, mesh } of inst) { const c = (mesh.count = Math.min((cnt[kind] ?? -1) + 1, mesh.instanceMatrix.count)); mesh.visible = c > 0; if (c) for (const a of [mesh.instanceMatrix, mesh.instanceColor]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, c * a.itemSize); a.needsUpdate = true; } }
   }
 }

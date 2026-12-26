@@ -33,6 +33,8 @@ C.fog_fragment = C.fog_fragment.replace('float fogFactor = smoothstep( fogNear, 
 
 // Картинка неба нужна каждому материалу, в том числе со своими вставками в шейдер
 type Hook = THREE.Material['onBeforeCompile'];
+/** Материал без своих вставок в шейдер */
+export const bare = (m: THREE.Material) => !hooks.has(m);
 const hooks = new WeakMap<THREE.Material, Hook>(), plain: Hook = (s) => { s.uniforms.airCube = airCube; s.uniforms.shineCube = shineCube; };
 Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true, get(this: THREE.Material) { return hooks.get(this) ?? plain; },

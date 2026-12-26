@@ -5,6 +5,7 @@ import { box, cyl, paintGeo, sway } from './city.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
 import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Slot } from './surface.ts';
+import { later } from './tier.ts';
 import { photo } from './tex.ts';
 import { broadleaf, bush, foliage, spruce, woods, type Tree } from './trees.ts';
 
@@ -101,7 +102,7 @@ function wires() {
 
 export class Country {
   readonly extra: THREE.Mesh[] = []; inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = [];
-  private roads: THREE.Material[]; private land: THREE.Material; private field: THREE.DataTexture; private cells = new Uint8Array(64 * 4 * 4);
+  private roads: (() => THREE.Material)[]; private land: THREE.Material; private field: THREE.DataTexture; private cells = new Uint8Array(64 * 4 * 4);
   private seed = 1; private f = { x: 0, z: 0, h: 0, k: 0 };
 
   constructor(group: THREE.Group, n: number, tree: Tree, shared: Inst[]) {
@@ -117,11 +118,11 @@ export class Country {
       vec3 c = mix(grass, crop, inF * step(.001, F.a) + inF * .55 * (1. - step(.001, F.a)));
       c = mix(texture2D(tDirt, vW.xz * .43).rgb * vec3(.64, .9, 1.32) * (.62 + .55 * n3), c, smoothstep(8.1, 9.5, a)); diffuseColor.rgb = c;`]], turfTex());
     const base = land.onBeforeCompile; land.onBeforeCompile = (s, r) => { base.call(land, s, r); s.uniforms.uField = { value: this.field }; s.fragmentShader = 'uniform sampler2D uField;\n' + s.fragmentShader; }; this.land = land;
-    const map = roadTexture(true), std = extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']]);
-    this.roads = [new THREE.MeshLambertMaterial({ map }), std, std];
-    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [this.roads[2], land]); m.frustumCulled = false; m.receiveShadow = true; group.add(m); this.chunks.push({ mesh: m, idx: -999 }); }
+    const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map });
+    this.roads = [() => low, std, std];
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [low, land]); this.chunks.push({ mesh: m, idx: -999 }); }
 
-    const vc = grimy();
+    const vc = grimy(), homes = grimy(); // у тонированных домов свой материал: общий three перебирал бы каждый кадр
     const add = (kind: string, g: THREE.BufferGeometry, m: THREE.Material, count: number, shadow = true, tint = false) => { const im = new THREE.InstancedMesh(g, m, count); im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = true; if (tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); group.add(im); this.inst.push({ kind, mesh: im }); };
     const card = (t: THREE.Texture, code: string, vertexColors = false, alphaTest = 0.36) => foliage({ map: t, alphaTest, vertexColors }, code);
     const W = woods(), birch = broadleaf(5, 2, true), fir = spruce(7);
@@ -131,7 +132,7 @@ export class Country {
     add('wheat', crop(1.05, 5), card(wheatT(), bend, true), 100, false); add('corn', crop(2.1, 3), card(cornT(), bend + '\n', true), 100, true); add('sun', crop(1.6, 3), card(sunT(), bend + '\n\n', true), 100, true);
     add('tuft', tufts(9), foliage({ map: photo('tuft', '#808080'), alphaTest: 0.35 }, bend, '', 1), 500, false, true);
     add('bush', bush(4, 1, 1.35, 1.5), W.leaf, 90, true, true);
-    add('rail', railGeo(), vc, n * 20); add('house0', house(0xe6dfcf, 0x9a4a34, false), vc, 26, true, true); add('house1', house(0x8c6342, 0x4d565c, true), vc, 26, true, true); add('barn', barn(), vc, 8);
+    add('rail', railGeo(), vc, n * 20); add('house0', house(0xe6dfcf, 0x9a4a34, false), homes, 26, true, true); add('house1', house(0x8c6342, 0x4d565c, true), homes, 26, true, true); add('barn', barn(), vc, 8);
     add('silo', join([cyl(2, 2, 10, 0, 4.5, 0, 0xb9bec2, 20), paintGeo(new THREE.SphereGeometry(2, 20, 8, 0, 7, 0, Math.PI / 2).translate(0, 9.5, 0), 0x8f969b), ...[1, 3, 5, 7, 9].map((y) => cyl(2.05, 2.05, 0.1, 0, y, 0, 0x90979c, 20))]), vc, 10);
     add('hay', join([paintGeo(new THREE.CylinderGeometry(0.8, 0.8, 1.3, 20).rotateZ(Math.PI / 2).translate(0, 0.74, 0), 0xb8954a, 0.12), ...[-0.66, 0.66].map((x) => paintGeo(new THREE.TorusGeometry(0.45, 0.05, 5, 18).rotateY(Math.PI / 2).translate(x, 0.74, 0), 0x8f7238)), cyl(0, 0, 0.01, 0, 0, 0, 0)]), vc, 90);
     add('cow', cow(), vc, 50); add('fence', join([...[0.45, 0.95].map((y) => box(0.05, 0.13, 4.05, 0, y, 0, 0x7a624a)), box(0.13, 1.5, 0.13, 0.06, 0.45, -2, 0x6a533d)]), vc, 240);
@@ -150,7 +151,7 @@ export class Country {
     this.field.needsUpdate = true;
   }
   follow(_x: number, _z: number) { /* двигать нечего */ }
-  quality(q: number) { for (const c of this.chunks) c.mesh.material = [this.roads[q], this.land]; }
+  quality(q: number) { for (const c of this.chunks) c.mesh.material = [this.roads[Math.max(0, q)](), this.land]; }
 
   /** Что растёт на участке: i — номер по длине (повтор через 64), b — полоса: дальняя слева, ближняя слева, ближняя справа, дальняя справа */
   private cell(i: number, b: number): Type {

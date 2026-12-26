@@ -6,6 +6,7 @@ import { cross, house, railGeo, tufts, type Inst } from './country.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
 import { asphaltN, asphaltR, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Patch, type Slot } from './surface.ts';
+import { later } from './tier.ts';
 import { photo } from './tex.ts';
 import { bush, foliage, spruce, woods } from './trees.ts';
 
@@ -55,14 +56,14 @@ function boat() {
 
 export class Mountain {
   inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = []; /** озеро: едет за машиной */ extra: THREE.Mesh[] = [];
-  private roads: THREE.Material[]; private land: THREE.Material; private water: THREE.Mesh; private seed = 1; private road!: Road; private f = { x: 0, z: 0, h: 0, k: 0 }; private w = { x: 0, z: 0, m: 0 };
+  private roads: (() => THREE.Material)[]; private land: THREE.Material; private water: THREE.Mesh; private seed = 1; private road!: Road; private f = { x: 0, z: 0, h: 0, k: 0 }; private w = { x: 0, z: 0, m: 0 };
   private P = new Float32Array((ROWS + 2) * PROF.length * 2 * 3); private md = new Float32Array((ROWS + 2) * PROF.length * 2);
 
   constructor(group: THREE.Group, n: number, shared: Inst[]) {
     const tRock = photo('rock', '#6b6a62'); this.land = extend(new THREE.MeshLambertMaterial({ map: grassMap() }), 'cliff', [['common', 'float rk = 0., steep = 0.;'], ...TURF, ...STONE, ['map_fragment', ROCK], ['normal_fragment_maps', BUMP]], { ...turfTex(), tRock });
-    const map = roadTexture(true), std = extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']]);
-    this.roads = [new THREE.MeshLambertMaterial({ map }), std, std];
-    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [std, this.land]); m.frustumCulled = false; m.receiveShadow = true; group.add(m); this.chunks.push({ mesh: m, idx: -999 }); }
+    const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map });
+    this.roads = [() => low, std, std];
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [low, this.land]); this.chunks.push({ mesh: m, idx: -999 }); }
     // Озеро: рябь бежит, у берега светлее, вдали сливается с дымкой
     const wm = extend(new THREE.MeshStandardMaterial({ color: 0x17525f, roughness: 0.2, metalness: 0, envMapIntensity: 0.55, fog: false }), 'lake', [['map_fragment', 'diffuseColor.rgb *= mix(.7, 1.5, ns(vW.xz * .012));'],
       ['normal_fragment_maps', `{ vec2 q = vW.xz * .32 + uT * vec2(.5, .3), z = vW.xz * .11 - uT * vec2(.12, .2); float far = smoothstep(420., 60., length(vViewPosition)); vec2 g = vec2(ns(q) - .5 + ns(z) - .5, ns(q.yx + 9.) - .5 + ns(z.yx + 5.) - .5) * .13 * far; normal = normalize((viewMatrix * vec4(g.x, 1., g.y, 0.)).xyz); }`],
@@ -71,7 +72,7 @@ export class Mountain {
     const base = wm.onBeforeCompile; wm.onBeforeCompile = (s, r) => { base.call(wm, s, r); s.uniforms.uT = wind; s.fragmentShader = 'uniform float uT; uniform samplerCube airCube;\n' + s.fragmentShader; };
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500).rotateX(-Math.PI / 2), wm); this.water.position.y = WATER; this.water.frustumCulled = false; group.add(this.water); this.extra.push(this.water);
 
-    const vc = grimy(), dbl = grimy({ side: THREE.DoubleSide });
+    const vc = grimy(), homes = grimy(), dbl = grimy({ side: THREE.DoubleSide });
     const add = (kind: string, g: THREE.BufferGeometry, m: THREE.Material, count: number, shadow = true, tint = false) => { const im = new THREE.InstancedMesh(g, m, count); im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = true; if (tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); group.add(im); this.inst.push({ kind, mesh: im }); };
     const W = woods(), fir = spruce(7), stones = extend(new THREE.MeshLambertMaterial({ vertexColors: true }), 'stones', [...STONE, ['color_fragment', 'diffuseColor.rgb *= stone(vW * 1.7, inverseTransformDirection(normalize(vNormal), viewMatrix), dFdx(vW) * 1.7, dFdy(vW) * 1.7) / .16;']], { tRock });
     add('pine', fir.trunk, W.bark, 260); add('pine', fir.crown, W.leaf, 260, true, true); add('fir', cross(5, 10, 2, 0.5, 0.75), W.firs, 1500, false, true); add('leafy', cross(8.4, 8.4, 2, 0, 0.25, 0.5, 1), W.far, 300, false, true);
@@ -80,11 +81,11 @@ export class Mountain {
     // Отбойник и стенка тянутся от отметки до отметки, поэтому в дуге без щелей
     add('rail', railGeo().rotateY(Math.PI).translate(0, 0, 2).scale(1, 1, 0.25), vc, n * 10); add('wall', parapet(), vc, n * 10);
     add('gal', gallery(), dbl, 70); add('port', portal(), vc, 10); add('rock0', boulder(3), stones, 160, true, true); add('rock1', boulder(8), stones, 160, true, true);
-    add('house0', house(0xe6dfcf, 0x9a4a34, false), vc, 40, false, true); add('house1', house(0x8c6342, 0x4d565c, true), vc, 40, false, true); add('boat', boat(), vc, 30, false);
+    add('house0', house(0xe6dfcf, 0x9a4a34, false), homes, 40, false, true); add('house1', house(0x8c6342, 0x4d565c, true), homes, 40, false, true); add('boat', boat(), vc, 30, false);
     this.inst.push(...shared);
   }
   set(seed: number) { this.seed = seed; for (const c of this.chunks) c.idx = -999; }
-  quality(q: number) { for (const c of this.chunks) c.mesh.material = [this.roads[q], this.land]; }
+  quality(q: number) { for (const c of this.chunks) c.mesh.material = [this.roads[Math.max(0, q)](), this.land]; }
   follow(x: number, z: number) { this.water.position.set(x, WATER, z); }
 
   private rnd(x: number, y: number) { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(this.seed, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }

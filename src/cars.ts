@@ -14,19 +14,22 @@ import { kit5 } from './kit5.ts';
 import { hood, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { findLamps, splitTails, type Lamps } from './lamps.ts';
-import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
+import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, rounds, smoothBody, splitExhaust, trimMat } from './detail.ts';
 import { crisp } from './air.ts';
 import { recut, stock } from './stock.ts';
-import { Dents, scar, type Dent } from './dents.ts';
+import { Dents, premake, scar, type Dent } from './dents.ts';
 import { catchNeon, Neon } from './neon.ts';
 import type { Touch } from './sim.ts';
+import { Crowd, type Seat } from './crowd.ts';
+import { Hull } from './hull.ts';
+import { shrink, tier } from './tier.ts';
 import { CARS, POLICE, TRAFFIC, type CarDef } from './config.ts';
 
 const loader = new GLTFLoader();
 const cache = new Map<string, Promise<THREE.Group>>();
 export const loadModel = (id: string) => {
-  let p = cache.get(id);
-  if (!p) { p = loader.loadAsync(`./models/${id}.glb`).then((g) => { if (/^car\d/.test(id)) { if (id === 'car3') splitExhaust(g.scene); recut(g.scene, id); smoothBody(g.scene, id); splitTails(g.scene); lampCoords(g.scene); carCoords(g.scene); } return g.scene; }); p.catch(() => cache.delete(id)); cache.set(id, p); }
+  const levels = rounds(id), key = id + levels + (tier.q < 1 ? '~' : ''); let p = cache.get(key);
+  if (!p) { p = loader.loadAsync(`./models/${id}.glb`).then((g) => { g.scene.traverse((o) => { for (const m of [(o as THREE.Mesh).material].flat() as THREE.MeshStandardMaterial[]) if (m) [m.map, m.emissiveMap, m.normalMap, m.roughnessMap].forEach(shrink); }); if (/^car\d/.test(id)) { if (id === 'car3') splitExhaust(g.scene); recut(g.scene, id); smoothBody(g.scene, id, levels); splitTails(g.scene); lampCoords(g.scene); carCoords(g.scene); } return g.scene; }); p.catch(() => cache.delete(key)); cache.set(key, p); }
   return p;
 };
 export const loadRim = (id: string) => loadModel('rims/' + id).then((g) => g.getObjectByName('rim') ?? g);
@@ -66,14 +69,14 @@ const TUCK: Record<string, [number, number, number]> = {
 const TINT: Record<string, [number, number]> = { light: [0.62, 0x080d10], dark: [0.86, 0x040607], limo: [0.985, 0x010102], gold: [0.9, 0x6b4208], blue: [0.88, 0x06234f], violet: [0.88, 0x2a0b50] };
 let blobTex: THREE.Texture | null = null;
 /** Мягкая тень под машиной */
-export function blobShadow(w: number, l: number) {
+export function blobShadow(w: number, l: number, y = 0.025) {
   if (!blobTex) {
     const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d')!;
     x.filter = 'blur(7px)'; x.fillStyle = '#000'; x.fillRect(13, 13, 38, 102); if (x.filter === undefined) x.fillRect(16, 16, 32, 96);
     blobTex = new THREE.CanvasTexture(c);
   }
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.55, l * 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity: 0.72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
-  m.position.y = 0.025; m.renderOrder = 1;
+  m.position.y = y; m.renderOrder = 1;
   return m;
 }
 
@@ -97,7 +100,7 @@ const G = new THREE.Vector3(0, -12, 0), HANG = new THREE.Matrix4(), HANG2 = new 
 interface Debris { o: THREE.Object3D; v: THREE.Vector3; w: THREE.Vector3; life: number; hinge: number; /** бампер висит на одном креплении: секунды и за какой край держится */ hang?: number; end?: number }
 
 export class CarView {
-  root = new THREE.Group(); chassis = new THREE.Group(); def: CarDef;
+  readonly src: THREE.Group; root = new THREE.Group(); chassis = new THREE.Group(); def: CarDef;
   parts = new Map<string, THREE.Object3D>(); private home = new Map<string, THREE.Matrix4>();
   private wheels: THREE.Object3D[] = []; private wheel?: THREE.Object3D; private axis = new THREE.Vector3(0, 0.3, -1).normalize(); private wheelQ = new THREE.Quaternion();
   private paint: THREE.MeshStandardMaterial[] = []; private glass: THREE.MeshStandardMaterial[] = [];
@@ -106,7 +109,7 @@ export class CarView {
   private debris: Debris[] = []; private scene: THREE.Scene; private spin = 0; private tint: number; private spinR = 0;
 
   constructor(def: CarDef, src: THREE.Group, scene: THREE.Scene) {
-    this.def = def; this.scene = scene; this.tint = def.fit ? 0.72 : 0.4;
+    this.src = src; this.def = def; this.scene = scene; this.tint = def.fit ? 0.72 : 0.4;
     const mats = new Map<THREE.Material, THREE.MeshStandardMaterial>();
     const model = src.clone(true); this.lamps = findLamps(model, 18, def.id);
     model.traverse((o) => {
@@ -142,7 +145,7 @@ export class CarView {
   private fin = PAINTS['']; private lights: THREE.MeshStandardMaterial[] = []; private keys: Partial<Record<Cat | 'body', string>> = {}; private added = new Map<Cat, THREE.Mesh[]>(); private neon: Neon | null = null; private neonHex = ''; /** модель поставленных дисков */ rim: THREE.Object3D | null = null; private swapped: [THREE.Mesh, THREE.Material][] = []; private trims: [THREE.Mesh, THREE.Material][] = []; private gone: Record<string, THREE.Mesh[]> = {};
   /** Применяет весь тюнинг; перестраивает только то, что изменилось. Кузов должен быть целым */
   tune(s: Setup, color: number, rim: THREE.Object3D | null) {
-    const id = this.def.id, v = (c: Cat) => (cat(c).items.some((i: Item) => i.id === s.t[c] && !i.not?.includes(id)) ? s.t[c]! : ''), n = (c: Cat) => s.c[c] ?? 0, fresh = (c: Cat | 'body', key: string) => (this.keys[c] === key ? false : ((this.keys[c] = key), true));
+    this.unweld(); const id = this.def.id, v = (c: Cat) => (cat(c).items.some((i: Item) => i.id === s.t[c] && !i.not?.includes(id)) ? s.t[c]! : ''), n = (c: Cat) => s.c[c] ?? 0, fresh = (c: Cat | 'body', key: string) => (this.keys[c] === key ? false : ((this.keys[c] = key), true));
     if (fresh('body', String(color))) this.setColor(color);
     if (fresh('paint', v('paint'))) { this.fin = PAINTS[v('paint')]; for (const m of this.paint) (m.userData.fx as PaintFx).uFin.value = this.fin.n; this.gloss(false); }
     const plate = s.plate || PLATES[id], num = (plate.match(/\d+/)?.[0] ?? '07').slice(0, 3); if (fresh('plate', plate)) plateText(id, plate);
@@ -195,15 +198,16 @@ export class CarView {
   /** Стоп-сигналы */
   brake(on: boolean) { for (const m of this.tails) m.emissiveIntensity = on ? m.userData.stop : m.userData.run; }
   setColor(i: number) { this.paint.forEach((m) => { const c = m.color.set(bodyColor(this.def, i)); c.setRGB(c.r ** 1.45 * 0.42, c.g ** 1.45 * 0.42, c.b ** 1.45 * 0.42); }); } // глубокий цвет: блеск добавляет лак
+  /** Салон построен упрощённым */ sparse = false;
   cabin?: CabinBase; private stock: THREE.Mesh[] = [];
   /** Подробный салон строится при первом взгляде изнутри и заменяет штатную заглушку модели */
   private makeCabin() {
-    if (this.dents.ready) { const { list, dark } = this.dents; this.dents.heal(); this.makeCabin(); this.ready(); this.dents.replay(list, dark); return; } // вырезать старую обшивку можно только из целого кузова
+    this.fit = false; this.sparse = tier.q < 1; if (this.dents.ready) { const { list, dark } = this.dents; this.dents.heal(); this.makeCabin(); this.ready(); this.dents.replay(list, dark); return; } // вырезать старую обшивку можно только из целого кузова
     const id = this.def.id, shell: THREE.Mesh[] = [], old: THREE.Mesh[] = [], inv = new THREE.Matrix4(); this.chassis.updateWorldMatrix(true, true); inv.copy(this.chassis.matrixWorld).invert();
     const ears = ['mirror_l', 'mirror_r', 'door_l', 'door_r'].map((n) => this.parts.get(n));
     if (this.def.fit) { // салон на основе Осы, посаженный в другой кузов: крыша со стойками и заглушка изнутри не нужны
       for (const [n, o] of this.parts) o.traverse((q) => { const m = q as THREE.Mesh; if (m.isMesh && (n === 'top' || (m.material as THREE.Material).name === 'interior')) this.stock.push(m); });
-      this.cabin = id === 'car4' ? new Cabin4(ears) : new Cabin5(ears); this.cabin.group.position.set(0, this.def.fit.y, this.def.fit.z); this.chassis.add(this.cabin.group); return;
+      this.cabin = id === 'car4' ? new Cabin4(ears) : new Cabin5(ears); this.cabin.group.position.set(0, this.def.fit.y, this.def.fit.z); this.chassis.add(this.cabin.group); if (this.sparse) this.cabin.slim(); return;
     }
     const hide = id === 'car2' ? ['interior'] : ['interior', 'm7', 'm8', 'm9'];
     for (const [n, o] of this.parts) o.traverse((q) => {
@@ -213,7 +217,7 @@ export class CarView {
     });
     // У Кирпича режем старую обшивку, у Осы — каркас безопасности и подторпедник
     old.forEach((m) => this.cut(m, inv, id === 'car2' ? (v) => Math.abs(v.x) < 0.662 && v.y > 0.24 && v.y < (v.z > 0.4 ? 0.955 : 0.912) && v.z > -1.2 && v.z < 0.93 : (v) => v.z < 0.83 && v.z > -1.4));
-    this.cabin = id === 'car3' ? new Cabin3(ears) : id === 'car2' ? new Cabin30(ears) : new Cabin(shell, (m) => new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); this.chassis.add(this.cabin!.group);
+    this.cabin = id === 'car3' ? new Cabin3(ears) : id === 'car2' ? new Cabin30(ears) : new Cabin(shell, (m) => new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); this.chassis.add(this.cabin!.group); if (this.sparse) this.cabin!.slim();
   }
   /** Отделяет от детали старую обшивку, чтобы прятать её вместе с остальной заглушкой */
   private cut(m: THREE.Mesh, inv: THREE.Matrix4, inside: (v: THREE.Vector3) => boolean) {
@@ -223,7 +227,22 @@ export class CarView {
   }
   /** Мятый кузов: копии деталей готовятся перед заездом, чтобы удар не подвешивал игру */
   dents!: Dents;
-  ready() { this.dents.prepare([...this.parts].filter(([n]) => n !== 'steering_wheel').map(([n, o]) => [o, this.home.get(n)!])); }
+  ready() {
+    if (tier.q > 0) this.unweld(); else {
+      const h = (this.hull ??= new Hull(this.parts, this.home, this.hubs, this.root, this.chassis, tier.q < 0 ? 0.17 : 0.11));
+      if (!this.fit) { h.build([...this.parts].filter(([, o]) => o.parent !== this.chassis || this.debris.some((p) => p.o === o) || (!o.visible && !this.stock.includes(o as THREE.Mesh))).map(([n]) => n), this.stock); this.fit = true; if (this.neon) catchNeon(this.root); }
+      this.dents.prepare([[h.body, new THREE.Matrix4()]]); return;
+    }
+    this.dents.prepare([...this.parts].filter(([n]) => n !== 'steering_wheel').map(([n, o]) => [o, this.home.get(n)!]));
+  }
+  /** На низкой графике в заезде кузов склеен в несколько сеток, см. Hull. В гараже он всегда из отдельных деталей */
+  private hull: Hull | null = null; private fit = false;
+  private unweld() { if (!this.hull) return; this.dents.heal(); this.hull.dispose(); this.hull = null; this.fit = false; }
+  /** Графику переключили посреди заезда */
+  quality() { if (!this.dents.ready || tier.q < 1 === !!this.hull) return; const { list, dark } = this.dents; this.dents.heal(); this.ready(); this.dents.replay(list, dark); this.hull?.look(this.within); }
+  /** Собирает шейдеры заранее, кроме тех кусков, что в заезде не рисуются */
+  compile(f: () => void) { if (this.hull) this.hull.skip(f); else f(); }
+  private within = false;
   /** Вминает кузов в месте удара. Возвращает места только что разбитых фар и фонарей */
   hit(at: Touch, dmg: number): THREE.Vector3[] {
     this.dents.add(dentOf(at, dmg, Math.abs(at.nz) > Math.abs(at.nx) ? 0.56 : 0.6)); const r: THREE.Vector3[] = [];
@@ -231,7 +250,7 @@ export class CarView {
   }
   drive(s: Omit<CabinState, 'doorL' | 'doorR'>, dt: number) { const on = (n: string) => { const o = this.parts.get(n); return !o || (o.visible && o.parent === this.chassis); }; if (this.cabin?.group.visible) this.cabin.update({ ...s, doorL: on('door_l'), doorR: on('door_r') }, dt); }
   /** Из салона стекло почти прозрачное */
-  setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) this.makeCabin(); if (this.cabin && this.cabin.group.visible !== v || v && this.stock.some((m) => m.visible)) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.gloss(v); } } this.glass.forEach((g) => { g.opacity = v ? 0.05 : this.tint; }); }
+  setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) this.makeCabin(); if (this.cabin && this.cabin.group.visible !== v || v && this.stock.some((m) => m.visible)) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.gloss(v); this.within = !v; } } if (this.within !== v) { this.within = v; this.hull?.look(v); } this.glass.forEach((g) => { g.opacity = v ? 0.05 : this.tint; }); }
   /** steer — руль, angle — угол передних колёс, рад */
   setSteer(steer: number, angle?: number) { if (this.wheel) this.wheel.quaternion.setFromAxisAngle(this.axis, -steer * 1.9).multiply(this.wheelQ); this.wheels.forEach((w) => { if (w.name[6] === 'f') w.rotation.y = -(angle ?? steer * 0.38); }); for (const h of this.hubs) for (const c of [h.stockCal, h.cal]) if (c) c.rotation.y = h.pivot.rotation.y; this.seat(); }
   private tuck: [number, number, number] = [0, 0, 0];
@@ -242,6 +261,7 @@ export class CarView {
   repair() {
     this.debris.length = 0; this.dents.heal();
     for (const [n, o] of this.parts) { this.chassis.add(o); o.visible = true; this.home.get(n)!.decompose(o.position, o.quaternion, o.scale); }
+    if (this.hull && !this.hull.reset()) this.fit = false;
   }
   /** Отрывает детали за этапы from+1..to: сначала те, что ближе к удару. Бампер сперва повисает на одном креплении */
   detach(from: number, to: number, vel: THREE.Vector3, at: Touch = { x: 0, z: 2, nx: 0, nz: -1 }) {
@@ -255,7 +275,7 @@ export class CarView {
   /** Деталь на месте и крепко держится */
   private held(n: string) { const o = this.parts.get(n)!; return o.visible && o.parent === this.chassis && !this.debris.some((p) => p.o === o); }
   private tear(n: string, vel: THREE.Vector3, at: Touch) {
-    const o = this.parts.get(n)!, bump = n.startsWith('bumper'), w = () => new THREE.Vector3((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 9);
+    this.hull?.tear(n); const o = this.parts.get(n)!, bump = n.startsWith('bumper'), w = () => new THREE.Vector3((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 9);
     if (bump) { this.debris.push({ o, v: new THREE.Vector3(), w: w(), life: 2, hinge: 0, hang: 2.6 + Math.random() * 2, end: at.x > 0 ? -1 : 1 }); return; } // держится за дальний от удара край
     const hinge = n === 'hood' ? 0.55 : 0; const v = this.fling(n, vel); if (!hinge) this.scene.attach(o);
     this.debris.push({ o, v, w: w(), life: 2 + hinge, hinge });
@@ -290,7 +310,7 @@ export class CarView {
     }
     this.debris = this.debris.filter((p) => p.life > 0);
   }
-  dispose() { this.dents.dispose(); this.setRims(null); for (const m of this.paint) (m.userData.fx as PaintFx).uVin.value?.dispose(); this.dropNeon(); for (const g of this.own) g.dispose(); this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.geometry.type === 'PlaneGeometry' || m.name === 'plate')) m.geometry.dispose(); }); this.cabin?.dispose(); this.repair(); this.scene.remove(this.root); }
+  dispose() { this.unweld(); this.dents.dispose(); this.setRims(null); for (const m of this.paint) (m.userData.fx as PaintFx).uVin.value?.dispose(); this.dropNeon(); for (const g of this.own) g.dispose(); this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.geometry.type === 'PlaneGeometry' || m.name === 'plate')) m.geometry.dispose(); }); this.cabin?.dispose(); this.repair(); this.scene.remove(this.root); }
 }
 
 const TCOL = ['#b9bcc0', '#7a1f26', '#27446f', '#a48a4a', '#26292d', '#3f554c', '#7b8187', '#8a4a2c'];
@@ -315,13 +335,22 @@ function lightBar() {
   add(1.14, 0.05, 0.3, 0, 1.355, new THREE.MeshLambertMaterial({ color: 0x14161a })); add(0.16, 0.1, 0.24, 0, 1.42, new THREE.MeshLambertMaterial({ color: 0xc9ccd0 }));
   add(0.46, 0.115, 0.27, 0.33, 1.43, new THREE.MeshBasicMaterial({ color: 0xff1a12 })); add(0.46, 0.115, 0.27, -0.33, 1.43, new THREE.MeshBasicMaterial({ color: 0x1a4cff })); return g;
 }
+/** Самое длинное ребро мятой машины потока, м */
+const grain = () => (tier.q < 1 ? 0.26 : 0.17);
 export class TrafficView {
+  /** На низкой графике поток рисует Crowd, а у машины остаётся только её место */ private crowd: Crowd | null = null; private seats = new Map<number, Seat & { type: string }>(); private free: (Seat & { type: string })[] = []; private low = false;
   private pool: TV[] = []; private scene: THREE.Scene; private src = new Map<string, THREE.Group>(); private by = new Map<number, TV>();
   private rich = true; private lamps = new Map<string, Lamps>();
   /** Блики на машинах потока только на высоком качестве */
-  quality(q: number) { this.rich = q > 1; for (const t of this.pool) for (const [m, low, std] of t.swap) m.material = this.rich ? std : low; }
+  quality(q: number) {
+    if (this.low !== q < 1) { this.low = q < 1; for (const id of [...this.seats.keys()]) this.leave(id); for (const [id, v] of this.by) if (this.low && !v.bar && !v.dents?.list.length) { this.by.delete(id); v.used = -1; v.root.visible = false; } if (this.low) this.gather(); this.crowd?.clear(); }
+    this.rich = q > 1; for (const t of this.pool) for (const [m, low, std] of t.swap) m.material = this.rich ? std : low; }
   constructor(scene: THREE.Scene) { this.scene = scene; }
-  async load(ids: string[]) { await Promise.all(ids.map(async (id) => this.src.set(id, await loadModel('traffic/' + id)))); }
+  async load(ids: string[]) { await Promise.all(ids.map(async (id) => this.src.set(id, await loadModel('traffic/' + id)))); if (this.low) this.gather(); }
+  private gather() { if (!this.crowd) { const b = blobShadow(1, 1, 0); b.geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.025, 0); this.crowd = new Crowd(this.scene, b); } for (const [id, g] of this.src) { this.crowd.prepare(id, g); g.updateMatrix(); for (const c of g.children) if (!c.name.startsWith('wheel')) { c.updateMatrix(); premake(c, g.matrix.clone().multiply(c.matrix), grain()); } } }
+  /** Заранее создаёт настоящую машину и полицию: их шейдеры соберутся при загрузке, а не посреди погони */
+  warm() { for (const id of ['sedan', 'police']) this.take(id).root.visible = false; }
+  private leave(id: number) { const s = this.seats.get(id); if (s) { this.free.push(s); this.seats.delete(id); } }
   private take(type: string): TV {
     const cop = type === 'police', id = cop || this.src.has(type) ? type : this.src.keys().next().value!;
     let t = this.pool.find((p) => p.used < 0 && p.type === id);
@@ -338,20 +367,26 @@ export class TrafficView {
   }
   /** Мнёт машину потока; копия её кузова делается при первом ударе */
   hit(id: number, at: Touch, dmg: number, half: readonly number[]): { root: THREE.Object3D; glass: THREE.Vector3[] } | null {
-    const v = this.by.get(id); if (!v) return null; const D = (v.dents ??= new Dents(v.wheels.map((w) => ({ y: w.position.y, z: w.position.z, R: 0.32 })), 0.17)), g = v.root.children[0], glass: THREE.Vector3[] = [];
+    const s = this.seats.get(id); if (s) { const v = this.take(s.type); v.used = id; v.root.visible = true; v.root.position.copy(s.root.position); v.root.quaternion.copy(s.root.quaternion); v.root.updateMatrixWorld(true); v.paint.forEach((p) => p.color.copy(s.tint)); this.by.set(id, v); this.leave(id); } // мнётся уже отдельная машина
+    const v = this.by.get(id); if (!v) return null; const D = (v.dents ??= new Dents(v.wheels.map((w) => ({ y: w.position.y, z: w.position.z, R: 0.32 })), grain(), true)), g = v.root.children[0], glass: THREE.Vector3[] = [];
     if (!D.ready && !D.coming) { g.updateMatrix(); D.soon(g.children.filter((c) => !c.name.startsWith('wheel')).map((c) => { c.updateMatrix(); return [c, g.matrix.clone().multiply(c.matrix)]; })); }
     D.add(dentOf(at, dmg, 0.6)); for (const [c, p] of lampsHit(at, dmg, half, v.lamps)) if (!(D.dark & c)) { D.smash(c); glass.push(p); } return { root: v.root, glass };
   }
   /** Доводит вмятины потока */
   settle() { for (const v of this.by.values()) v.dents?.run(3); }
-  sync(list: { id: number; def: { id: string }; color: number }[], place: (t: any, v: TV) => void) {
-    const live = new Set(list.map((t) => t.id));
+  sync(list: { id: number; def: { id: string; half: readonly number[] }; color: number }[], place: (t: any, v: Pick<TV, 'root' | 'wheels' | 'lamps' | 'bar' | 'dents'>) => void, camera?: THREE.Camera, reach = 1e9) {
+    const live = new Set(list.map((t) => t.id)), crowd = this.low ? this.crowd : null; for (const id of this.seats.keys()) if (!live.has(id)) this.leave(id); if (camera) crowd?.open(camera, reach);
     for (const [id, v] of this.by) if (!live.has(id)) { v.used = -1; v.dents?.heal(); v.root.visible = false; this.by.delete(id); }
     for (const t of list) {
       let v = this.by.get(t.id);
+      if (!v && crowd && t.def.id !== 'police') {
+        let s = this.seats.get(t.id); if (!s) { s = this.free.pop() ?? { root: new THREE.Group(), wheels: [new THREE.Object3D()], tint: new THREE.Color(), half: [1, 2], type: '' }; s.type = this.src.has(t.def.id) ? t.def.id : this.src.keys().next().value!; s.half = t.def.half; s.tint.set(TCOL[t.color % TCOL.length]); this.seats.set(t.id, s); }
+        place(t, s as unknown as TV); crowd.add(s.type, s); continue;
+      }
       if (!v) { v = this.take(t.def.id); v.used = t.id; v.root.visible = true; v.paint.forEach((p) => p.color.set(t.def.id === 'police' ? 0xffffff : TCOL[t.color % TCOL.length])); this.by.set(t.id, v); }
       place(t, v);
     }
+    if (camera) crowd?.close(); else crowd?.clear();
   }
 }
 export const carDef = (id: string) => CARS.find((c) => c.id === id) ?? CARS[0];

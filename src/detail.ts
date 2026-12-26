@@ -1,6 +1,7 @@
 // Доводит простые модели машин до правдоподобного вида: округляет кузов и арки, делает хром, фары, стёкла, колёса и номера.
 import * as THREE from 'three';
 import { FINISH } from './config.ts';
+import { tier } from './tier.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 type Std = THREE.MeshStandardMaterial;
@@ -12,8 +13,10 @@ const REFINE: Record<string, { mats: string[]; levels: number; /** косину�
 };
 
 /** Делит треугольники и выгибает рёбра по нормалям. Меняет геометрию модели один раз при загрузке. */
-export function smoothBody(model: THREE.Object3D, id: string) {
-  const cfg = REFINE[id], soft = cfg?.soft ?? 0.86; if (!cfg) return; model.updateMatrixWorld(true);
+/** Во сколько приёмов скругляется кузов: на слабых телефонах ни одного */
+export const rounds = (id: string) => Math.min(tier.q < 0 ? 0 : tier.q < 1 ? 1 : 9, REFINE[id]?.levels ?? 0);
+export function smoothBody(model: THREE.Object3D, id: string, levels: number) {
+  const cfg = REFINE[id], soft = cfg?.soft ?? 0.86; if (!cfg || !levels) return; model.updateMatrixWorld(true);
   const P: number[] = [], grid = new Map<number, number[]>(), cell = (a: number, b: number, c: number) => ((a + 2048) * 4096 + b + 2048) * 4096 + c + 2048, EPS = 0.0011, v = new THREE.Vector3(), n = new THREE.Vector3();
   const weld = (x: number, y: number, z: number) => { // близкие точки разных деталей считаем одной
     const a = Math.round(x / 0.004), b = Math.round(y / 0.004), c = Math.round(z / 0.004);
@@ -48,7 +51,7 @@ export function smoothBody(model: THREE.Object3D, id: string) {
   }));
   tris.forEach((t, i) => (t.n = fresh[i]));
 
-  for (let lv = 0; lv < cfg.levels; lv++) {
+  for (let lv = 0; lv < levels; lv++) {
     interface Edge { a: number; b: number; na: number[]; nb: number[]; count: number; ok: boolean; mid: number }
     const edges = new Map<number, Edge>(), key = (a: number, b: number) => (a < b ? a * 4194304 + b : b * 4194304 + a);
     for (const t of tris) for (let j = 0; j < 3; j++) {
@@ -242,7 +245,9 @@ function disc() {
   x.fillStyle = '#151516'; for (let i = 0; i < 48; i++) { const a = (i / 48) * 6.283, r = 72 + (i % 4) * 14; x.beginPath(); x.arc(128 + Math.cos(a) * r, 128 + Math.sin(a) * r, 3, 0, 7); x.fill(); }
   discTex = new THREE.CanvasTexture(c); discTex.colorSpace = THREE.SRGBColorSpace; return discTex;
 }
-const lathe = (p: [number, number][], n = 56) => new THREE.LatheGeometry(p.map(([r, x]) => new THREE.Vector2(r, x)), n).rotateZ(-Math.PI / 2);
+/** Мелкость колёс: на слабых телефонах вдвое грубее */
+const fine = (n: number) => (tier.q < 0 ? Math.max(1, n >> 1) : n);
+const lathe = (p: [number, number][], n = fine(56)) => new THREE.LatheGeometry(p.map(([r, x]) => new THREE.Vector2(r, x)), n).rotateZ(-Math.PI / 2);
 const plain = (g: THREE.BufferGeometry) => { const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); return q; };
 /** Колесо вдоль оси X, лицо в сторону +X. Возвращает само колесо и неподвижный суппорт */
 function makeWheel(R: number, w: number, s: WheelSpec) {
@@ -254,7 +259,7 @@ function makeWheel(R: number, w: number, s: WheelSpec) {
   (s.kind === 'classic' ? face : dark).push(lathe([[rr - 0.026, out - 0.05], [rr - 0.034, -h * 0.2], [rr - 0.03, -h * 0.85]]));
   const spoke = (a: number, r0: number, r1: number, w0: number, w1: number, o0: number, o1: number, depth: number, x: number, conc: number, to: THREE.BufferGeometry[]) => {
     const sh = new THREE.Shape(); sh.moveTo(o0 - w0, r0); sh.quadraticCurveTo((o0 + o1) / 2 - Math.min(w0, w1) * 0.92, (r0 + r1) / 2, o1 - w1, r1); sh.lineTo(o1 + w1, r1); sh.quadraticCurveTo((o0 + o1) / 2 + Math.min(w0, w1) * 0.92, (r0 + r1) / 2, o0 + w0, r0);
-    const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: 2, curveSegments: 6 }).rotateY(Math.PI / 2), p = g.attributes.position;
+    const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: fine(2), curveSegments: fine(6) }).rotateY(Math.PI / 2), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + x - depth - conc * Math.max(0, 1 - Math.hypot(p.getY(i), p.getZ(i)) / rr) ** 1.5); g.computeVertexNormals(); to.push(g.rotateX(a));
   };
   const T = Math.PI * 2, top = out - 0.012, hub = s.kind === 'classic' ? 0.062 : 0.07, conc = s.kind === 'classic' ? 0.012 : 0.035;
@@ -269,9 +274,9 @@ function makeWheel(R: number, w: number, s: WheelSpec) {
   const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const q = new THREE.Mesh(geo, m); q.castShadow = q.receiveShadow = true; g.add(q); };
   add(lathe(tyre), M(0x0d0d0e, 0, 0.82)); if (s.kind !== 'none') { add(mergeGeometries(face.map(plain)), M(s.metal, 1, s.rough)); add(mergeGeometries(dark.map(plain)), M(0x141517, 0.6, 0.4)); }
   if (s.stripe) add(new THREE.RingGeometry(rr + side * 0.3, rr + side * 0.4, 56).rotateY(Math.PI / 2).translate(h * 0.985, 0, 0), new THREE.MeshStandardMaterial({ color: 0xb9b7b0, roughness: 0.7, side: THREE.DoubleSide }));
-  const dm = M(0xffffff, 0.9, 0.34); dm.map = disc(); add(new THREE.RingGeometry(0.06, dr, 48).rotateY(Math.PI / 2).translate(dx, 0, 0), dm);
+  const dm = M(0xffffff, 0.9, 0.34); dm.map = disc(); dm.userData.flat = 0x7f8184; add(new THREE.RingGeometry(0.06, dr, 48).rotateY(Math.PI / 2).translate(dx, 0, 0), dm);
   const cs = new THREE.Shape(); cs.absarc(0, 0, dr + 0.012, -0.45, 0.45, false); cs.absarc(0, 0, dr - 0.062, 0.45, -0.45, true);
-  const cal = new THREE.Mesh(new THREE.ExtrudeGeometry(cs, { depth: 0.06, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: 2, curveSegments: 10 }).rotateY(Math.PI / 2).translate(dx - 0.028, 0, 0), M(s.caliper, 0, 0.35));
+  const cal = new THREE.Mesh(new THREE.ExtrudeGeometry(cs, { depth: 0.06, bevelEnabled: true, bevelSize: 0.005, bevelThickness: 0.005, bevelSegments: fine(2), curveSegments: fine(10) }).rotateY(Math.PI / 2).translate(dx - 0.028, 0, 0), M(s.caliper, 0, 0.35));
   return { wheel: g, cal };
 }
 const wheelCache = new Map<string, ReturnType<typeof makeWheel>>(), plateCache = new Map<string, THREE.Material[]>();
@@ -288,7 +293,7 @@ export function makeHubs(id: string, wheels: THREE.Object3D[], root: THREE.Objec
     const b = new THREE.Box3().setFromObject(w, !!lean), z = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); if (lean) at.set(Math.sign(at.x) * (at.z > 0 ? 0.791 : 0.778), z.y / 2, at.z); // слева и справа поровну
     const pivot = new THREE.Group(); pivot.name = w.name; pivot.rotation.order = 'YXZ'; const axle = new THREE.Group(); axle.position.copy(at); axle.add(pivot); root.add(axle);
     const h: Hub = { axle, at, pivot, left: c.x > 0, front: c.z > 0, R: z.y / 2, w: z.x, stock: w, stockCal: null, own: null, cal: null };
-    if (s) { let p = wheelCache.get(id); if (!p) wheelCache.set(id, (p = makeWheel(h.R, h.w, s))); root.remove(w); h.stock = turned(p.wheel.clone(true), h.left); h.stockCal = caliper(p.cal, h); axle.add(h.stockCal); } else w.position.sub(c);
+    if (s) { const key = id + (tier.q < 0 ? '~' : ''); let p = wheelCache.get(key); if (!p) wheelCache.set(key, (p = makeWheel(h.R, h.w, s))); root.remove(w); h.stock = turned(p.wheel.clone(true), h.left); h.stockCal = caliper(p.cal, h); axle.add(h.stockCal); } else w.position.sub(c);
     pivot.add(h.stock); return h;
   });
 }
@@ -301,7 +306,7 @@ export function fitRims(id: string, hubs: Hub[], src: THREE.Object3D | null, fin
   const mats = new Map<THREE.Material, THREE.Material>(), f = FINISH[finish];
   for (const h of hubs) {
     if (h.own) { h.pivot.remove(h.own); for (const m of (h.own.userData.mats ?? []) as THREE.Material[]) m.dispose(); } if (h.cal) h.axle.remove(h.cal); h.own = h.cal = null; h.stock.visible = !src; if (h.stockCal) h.stockCal.visible = !src; if (!src) continue;
-    const rim = CUSTOM_RIM[id] ?? 0.76, key = id + '+'; let p = wheelCache.get(key); if (!p) wheelCache.set(key, (p = makeWheel(hubs[0].R, hubs[0].w, { rim, kind: 'none', metal: 0, rough: 0, caliper: WHEELS[id]?.caliper ?? 0xa01414 })));
+    const rim = CUSTOM_RIM[id] ?? 0.76, key = id + (tier.q < 0 ? '~+' : '+'); let p = wheelCache.get(key); if (!p) wheelCache.set(key, (p = makeWheel(hubs[0].R, hubs[0].w, { rim, kind: 'none', metal: 0, rough: 0, caliper: WHEELS[id]?.caliper ?? 0xa01414 })));
     const own = p.wheel.clone(true), g = src.clone(true), rr = h.R * rim + 0.003, half = h.w / 2, k = new THREE.Group(); k.add(g); k.scale.set(Math.min(rr, (half * 1.72) / (src.userData.depth ?? 1)), rr, rr); k.position.x = half * 0.88;
     g.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const a = m.material as Std; if (!mats.has(a)) { const c = a.clone(); c.envMapIntensity = 1.15; if (c.name === 'face' && finish) { c.color.set(f.c); c.metalness = f.m; c.roughness = f.r; } mats.set(a, c); } m.material = mats.get(a)!; m.castShadow = m.receiveShadow = true; });
     own.add(k); h.own = turned(own, h.left); h.own.userData.mats = [...mats.values()]; h.pivot.add(own); h.cal = caliper(p.cal, h); h.axle.add(h.cal);

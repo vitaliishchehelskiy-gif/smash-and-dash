@@ -6,6 +6,7 @@ import { cross, type Inst } from './country.ts';
 import { clamp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
 import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, noise, TURF, turfTex, type Patch, type Slot } from './surface.ts';
+import { dust, later } from './tier.ts';
 import { woods, type Tree } from './trees.ts';
 
 // Карта «Дрифт-трасса»: замкнутый круг виден целиком, поэтому строится один раз и не подгружается кусками.
@@ -26,14 +27,14 @@ const GROUND: Patch = [...TURF, ['map_fragment', `float n1 = ns(vW.xz * .07), n2
   vec3 sd = texture2D(tDirt, vW.xz * .33).rgb * vec3(.78, .9, 1.) * mix(.75, 1.15, n2 * .5 + n1 * .5) * (.8 + .35 * n3); diffuseColor.rgb = mix(gr, sd, smoothstep(.36, .64, sand + (n2 - .5) * .35 + (n3 - .5) * .22));`]];
 
 function asphalt() {
-  const r = makeRng(5); return canvas(512, 512, (c) => { c.fillStyle = '#4a4a4b'; c.fillRect(0, 0, 512, 512); for (let i = 0; i < 26000; i++) { const v = 40 + r() * 105; c.fillStyle = `rgba(${v},${v},${v * 0.98},${0.15 + r() * 0.3})`; c.fillRect(r() * 512, r() * 512, 1.5, 1.3); } noise(c, 512, 512, 1500, 0.08, r); });
+  const r = makeRng(5); return canvas(512, 512, (c) => { c.fillStyle = '#4a4a4b'; c.fillRect(0, 0, 512, 512); const [n, k] = dust(26000); for (let i = 0; i < n; i++) { const v = 40 + r() * 105; c.fillStyle = `rgba(${v},${v},${v * 0.98},${0.15 + r() * 0.3})`; c.fillRect(r() * 512, r() * 512, 1.5 * k, 1.3 * k); } noise(c, 512, 512, 1500, 0.08, r); });
 }
 const checker = (nx: number, ny: number) => { const t = canvas(nx * 16, ny * 16, (c) => { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { c.fillStyle = (i + j) % 2 ? '#e9e8e4' : '#17181b'; c.fillRect(i * 16, j * 16, 16, 16); } }, false); return t; };
 
 export class Drift {
   /** Кусков дороги нет: всё лежит в extra и показывается целиком */
   inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = []; extra: THREE.Mesh[] = [];
-  private road = new Circuit(); private track: THREE.Mesh; private mats: THREE.Material[];
+  private road = new Circuit(); private track: THREE.Mesh; private mats: (() => THREE.Material)[];
   private f = { x: 0, z: 0, h: 0, k: 0 };
 
   constructor(group: THREE.Group, tree: Tree) {
@@ -50,8 +51,8 @@ export class Drift {
       if (i < n) for (let j = 0; j < M - 1; j++) { const a = i * M + j; idx.push(a, a + 1, a + M, a + 1, a + M + 1, a + M); }
     }
     const g = new THREE.BufferGeometry(); for (const [k, v, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(v, m)); g.setIndex(idx);
-    const map = asphalt(), std = extend(new THREE.MeshStandardMaterial({ map, vertexColors: true, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }), 'track', RUBBER), low = extend(new THREE.MeshLambertMaterial({ map, vertexColors: true }), 'trackLow', RUBBER);
-    this.mats = [low, std, std]; this.track = add(new THREE.Mesh(g, std), false);
+    const map = asphalt(), std = later(() => extend(new THREE.MeshStandardMaterial({ map, vertexColors: true, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }), 'track', RUBBER)), low = extend(new THREE.MeshLambertMaterial({ map, vertexColors: true }), 'trackLow', RUBBER);
+    this.mats = [() => low, std, std]; this.track = add(new THREE.Mesh(g, low), false);
 
     // Земля и маска песка: широкие полупрозрачные мазки вдоль трассы дают мягкий край
     const sand = canvas(1024, 1024, (c) => {
@@ -116,7 +117,7 @@ export class Drift {
     im(tree.trunk, wd.bark, bushes.map((b) => [...b.slice(0, 4), 0xffffff, b[5]])); im(tree.crown, wd.leaf, bushes, true, 1.15);
   }
   set(_seed: number) { /* трасса всегда одна и та же */ }
-  quality(q: number) { this.track.material = this.mats[q]; }
+  quality(q: number) { this.track.material = this.mats[Math.max(0, q)](); }
   follow(_x: number, _z: number) { /* всё стоит на месте */ }
   fill(_mesh: THREE.Mesh, _idx: number, _road: Road) { /* кусков нет */ }
   plan(_idx: number): Slot[] { return []; }

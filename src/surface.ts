@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 import { makeRng } from './rng.ts';
 import { photo } from './tex.ts';
+import { dust, sketch } from './tier.ts';
 
 // Общее для карт: рисованные текстуры, рельеф, вставки в шейдеры
 export const canvas = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = true) => {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = sketch(w, h, draw); t.anisotropy = 8;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 };
 export const noise = (c: CanvasRenderingContext2D, w: number, h: number, n: number, a: number, r: () => number) => {
-  for (let i = 0; i < n; i++) { const v = r() < 0.5 ? 0 : 255; c.fillStyle = `rgba(${v},${v},${v},${r() * a})`; c.fillRect(r() * w, r() * h, 1 + r() * 2.5, 1 + r() * 5); }
+  const [N, k] = dust(n); for (let i = 0; i < N; i++) { const v = r() < 0.5 ? 0 : 255; c.fillStyle = `rgba(${v},${v},${v},${r() * a})`; c.fillRect(r() * w, r() * h, k + r() * 2.5 * k, k + r() * 5 * k); }
 };
 
 /** Карта нормалей из карты высот (светлее — выше) */
@@ -44,7 +44,7 @@ export function roadTexture(land = false) {
   const r = makeRng(5);
   return canvas(1024, 1024, (c) => { // 14 м в ширину, 12 м в длину
     c.fillStyle = '#4b4b4c'; c.fillRect(0, 0, 1024, 1024);
-    for (let i = 0; i < 70000; i++) { const v = 40 + r() * 110; c.fillStyle = `rgba(${v},${v},${v * 0.97},${0.15 + r() * 0.3})`; c.fillRect(r() * 1024, r() * 1024, 1.6, 1.3); } // щебень
+    const [n, k] = dust(70000); for (let i = 0; i < n; i++) { const v = 40 + r() * 110; c.fillStyle = `rgba(${v},${v},${v * 0.97},${0.15 + r() * 0.3})`; c.fillRect(r() * 1024, r() * 1024, 1.6 * k, 1.3 * k); } // щебень
     for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 150 + r() * 700, q = 60 + r() * 150, g = c.createRadialGradient(x, y, 0, x, y, q), v = r() < 0.5 ? 30 : 130; g.addColorStop(0, `rgba(${v},${v},${v},.16)`); g.addColorStop(1, `rgba(${v},${v},${v},0)`); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }
     if (!land) for (const [x, y, w, h] of [[60, 560, 120, 240], [590, 420, 130, 170]]) { c.fillStyle = 'rgba(38,39,43,.3)'; c.fillRect(x, y, w, h); c.strokeStyle = 'rgba(25,25,28,.45)'; c.lineWidth = 3; c.strokeRect(x, y, w, h); }
     if (!land) { c.fillStyle = '#3b3c40'; c.beginPath(); c.arc(384, 700, 27, 0, 7); c.fill(); c.strokeStyle = '#26272a'; c.lineWidth = 4; c.stroke(); }

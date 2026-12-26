@@ -34,8 +34,9 @@ export function refine(g: THREE.BufferGeometry, M: THREE.Matrix4, max: number): 
   const names = Object.keys(g.attributes), src = names.map((n) => g.attributes[n]), size = src.map((a) => a.itemSize), n0 = src[0].count, V = src.map((a, i) => { const v: number[] = new Array(n0 * size[i]); for (let k = 0; k < n0; k++) for (let c = 0; c < size[i]; c++) v[k * size[i] + c] = a.getComponent(k, c); return v; });
   const P: number[] = [], v = new THREE.Vector3(), pos = g.attributes.position; for (let i = 0; i < n0; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(M); P.push(v.x, v.y, v.z); }
   let ix: number[] = g.index ? Array.from(g.index.array) : Array.from({ length: n0 }, (_, i) => i); const nk = names.indexOf('normal'), m2 = max * max;
+  let tag: number[] = []; for (const q of g.groups) for (let i = q.start; i < q.start + q.count; i += 3) tag[i / 3] = q.materialIndex ?? 0; // у номера грани из разных материалов: каждый треугольник помнит свой
   for (let pass = 0; pass < 6; pass++) {
-    const mid = new Map<number, number>(), next: number[] = []; let cut = 0;
+    const mid = new Map<number, number>(), next: number[] = [], tags: number[] = []; let cut = 0;
     const half = (a: number, b: number) => {
       const dx = P[a * 3] - P[b * 3], dy = P[a * 3 + 1] - P[b * 3 + 1], dz = P[a * 3 + 2] - P[b * 3 + 2]; if (dx * dx + dy * dy + dz * dz <= m2 || P[a * 3 + 1] + P[b * 3 + 1] > 2.3) return -1; // крыша не мнётся
       const key = a < b ? a * 1048576 + b : b * 1048576 + a; let m = mid.get(key); if (m !== undefined) return m; m = P.length / 3; mid.set(key, m); cut++;
@@ -47,13 +48,22 @@ export function refine(g: THREE.BufferGeometry, M: THREE.Matrix4, max: number): 
       if (!n) next.push(a, b, c); else if (n === 3) next.push(a, x, z, x, b, y, z, y, c, x, y, z);
       else if (n === 1) { if (x >= 0) next.push(a, x, c, x, b, c); else if (y >= 0) next.push(a, b, y, a, y, c); else next.push(a, b, z, z, b, c); }
       else if (x < 0) next.push(a, b, y, a, y, z, z, y, c); else if (y < 0) next.push(a, x, z, x, b, z, z, b, c); else next.push(a, x, c, x, y, c, x, b, y);
+      if (tag.length) while (tags.length < next.length / 3) tags.push(tag[i / 3]);
     }
-    ix = next; if (!cut) break;
+    ix = next; tag = tags; if (!cut) break;
   }
-  const r = new THREE.BufferGeometry(); names.forEach((n, i) => r.setAttribute(n, new THREE.Float32BufferAttribute(V[i], size[i]))); r.setIndex(ix); return r;
+  const r = new THREE.BufferGeometry(); names.forEach((n, i) => r.setAttribute(n, new THREE.Float32BufferAttribute(V[i], size[i]))); r.setIndex(ix);
+  for (let i = 0; i < tag.length; ) { let j = i; while (j < tag.length && tag[j] === tag[i]) j++; r.addGroup(i * 3, (j - i) * 3, tag[i]); i = j; } return r;
 }
 
-interface Work { mesh: THREE.Mesh; orig: THREE.BufferGeometry; geo: THREE.BufferGeometry; /** место и нормаль вершины на целой машине */ at: Float32Array; no: Float32Array; /** сумма сдвигов в самой вершине и в двух точках рядом с ней: по ним поворачивается нормаль */ sum: Float32Array; hurt: Float32Array; inv: THREE.Matrix4; box: THREE.Box3; lamp: boolean; /** сетка из мелких прутьев: свет на них поворачивать незачем */ dense: boolean; dirty: boolean }
+/** Одинаковым машинам потока разбивка нужна одна: её считают один раз, а каждой мятой машине достаётся копия */
+const fine = new WeakMap<THREE.BufferGeometry, { grain: number; geo: THREE.BufferGeometry }>();
+function once(g: THREE.BufferGeometry, M: THREE.Matrix4, grain: number) { let f = fine.get(g); if (f?.grain !== grain) fine.set(g, (f = { grain, geo: refine(g, M, grain) })); return f!.geo; }
+const grainOf = (m: THREE.Mesh, grain: number) => ((m.material as THREE.Material)?.name === 'interior' ? 1 : grain);
+/** Считает разбивку заранее, чтобы первый удар не ждал её */
+export function premake(o: THREE.Object3D, M: THREE.Matrix4, grain: number) { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.attributes.normal) once(m.geometry, M, grainOf(m, grain)); for (const c of o.children) { c.updateMatrix(); premake(c, M.clone().multiply(c.matrix), grain); } }
+
+interface Work { mesh: THREE.Mesh; orig: THREE.BufferGeometry; geo: THREE.BufferGeometry; /** место и нормаль вершины на целой машине */ at: Float32Array; no: Float32Array; /** сумма сдвигов в самой вершине и в двух точках рядом с ней: по ним поворачивается нормаль */ sum: Float32Array; hurt: Float32Array; inv: THREE.Matrix4; box: THREE.Box3; lamp: boolean; /** сетка из мелких прутьев: свет на них поворачивать незачем */ dense: boolean; dirty: boolean; /** какие вершины сдвинулись в этом кадре */ lo: number; hi: number }
 const E = 0.02, V = new THREE.Vector3(), N3 = new THREE.Matrix3(), B = new THREE.Box3(), tan = [0, 0, 0, 0, 0, 0];
 /** Два направления вдоль поверхности */
 function along(x: number, y: number, z: number) {
@@ -63,9 +73,9 @@ function along(x: number, y: number, z: number) {
 export class Dents {
   /** Удары, которые ещё не дошли до металла: считаются частями, чтобы кадр не вставал */ private queue: { q: Dent; w: Work; i: number }[] = [];
   list: Dent[] = []; /** разбитые углы света: 1 — правый задний, 2 — левый задний, 4 — правый передний, 8 — левый передний */ dark = 0; ready = false;
-  private work = new Map<THREE.Mesh, Work>(); private wheels: Wheel[]; private grain: number;
-  /** grain — самое длинное ребро мятой сетки, м */
-  constructor(wheels: Wheel[], grain = 0.11) { this.wheels = wheels; this.grain = grain; }
+  private work = new Map<THREE.Mesh, Work>(); private wheels: Wheel[]; private grain: number; private twins: boolean;
+  /** grain — самое длинное ребро мятой сетки, м; twins — таких машин в потоке много */
+  constructor(wheels: Wheel[], grain = 0.11, twins = false) { this.wheels = wheels; this.grain = grain; this.twins = twins; }
   /** Детали, которым копию ещё не сделали, и удары, что ждут её */ private later: [THREE.Object3D, THREE.Matrix4][] = []; private wait: { q?: Dent; corner: number }[] = [];
   /** Готовит кузов по детали за кадр: рывка нет, а первые удары подождут */
   soon(parts: [THREE.Object3D, THREE.Matrix4][]) { this.later = parts; }
@@ -82,10 +92,10 @@ export class Dents {
   private drop(m: THREE.Mesh) { this.work.get(m)?.geo.dispose(); this.work.delete(m); }
   private make(mesh: THREE.Mesh, M: THREE.Matrix4, name: string): Work {
     const lamp = /light/.test(name);
-    const orig = mesh.geometry, geo = refine(orig, M, name === 'interior' ? 1 : this.grain), p = geo.attributes.position, q = geo.attributes.normal, n = p.count, at = new Float32Array(n * 3), no = new Float32Array(n * 3), hurt = new Float32Array(n * 4), box = new THREE.Box3(); N3.getNormalMatrix(M);
+    const orig = mesh.geometry, geo = orig.userData.fine ? orig : this.twins ? once(orig, M, grainOf(mesh, this.grain)).clone() : refine(orig, M, grainOf(mesh, this.grain)), p = geo.attributes.position, q = geo.attributes.normal, n = p.count, at = new Float32Array(n * 3), no = new Float32Array(n * 3), hurt = new Float32Array(n * 4), box = new THREE.Box3(); N3.getNormalMatrix(M);
     for (let i = 0; i < n; i++) { V.fromBufferAttribute(p, i).applyMatrix4(M); box.expandByPoint(V); V.toArray(at, i * 3); V.toArray(hurt, i * 4 + 1); V.fromBufferAttribute(q, i).applyMatrix3(N3).normalize().toArray(no, i * 3); }
     geo.setAttribute('hurt', new THREE.BufferAttribute(hurt, 4)); if (!orig.boundingSphere) orig.computeBoundingSphere(); geo.boundingSphere = orig.boundingSphere!.clone();
-    return { mesh, orig, geo, at, no, sum: new Float32Array(n * 9), hurt, inv: M.clone().invert(), box, lamp, dense: n > 4000 && !/^(paint|glass)$/.test(name), dirty: false };
+    return { mesh, orig, geo, at, no, sum: new Float32Array(n * 9), hurt, inv: M.clone().invert(), box, lamp, dense: n > 4000 && !/^(paint|glass)$/.test(name), dirty: false, lo: 0, hi: n - 1 };
   }
   add(q: Dent) {
     if (this.coming) { this.wait.push({ q, corner: 0 }); return; } if (!this.ready) return; this.list.push(q); if (this.list.length > 60) this.list.shift(); const T = Math.abs(q.nz) * 0.34 + 0.95 + q.r; B.min.set(q.x - T, 0, q.z - T); B.max.set(q.x + T, 1.14, q.z + T);
@@ -100,10 +110,10 @@ export class Dents {
     }
     if (!this.queue.length) return; const until = performance.now() + ms, W = this.wheels, touched = new Set<Work>();
     while (this.queue.length) {
-      const job = this.queue[0], { q, w } = job, { at, no, sum, hurt } = w, n = at.length / 3, stop = Math.min(n, job.i + 1500), reach = 0.34 + 0.56 * q.nz * q.nz;
+      const job = this.queue[0], { q, w } = job, { at, no, sum, hurt } = w, n = at.length / 3, stop = Math.min(n, job.i + 300), reach = 0.34 + 0.56 * q.nz * q.nz;
       for (let i = job.i; i < stop; i++) {
         const j = i * 3, k = i * 9, x = at[j], y = at[j + 1], z = at[j + 2], dx = x - q.x, dz = z - q.z, h = dx * q.nz - dz * q.nx; if (y > 1.14 || h > q.r || h < -q.r || dx * q.nx + dz * q.nz > reach) continue;
-        out.fill(0); push(q, W, x, y, z); if (out[0] === 0 && out[1] === 0 && out[2] === 0) continue; touched.add(w); sum[k] += out[0]; sum[k + 1] += out[1]; sum[k + 2] += out[2];
+        out.fill(0); push(q, W, x, y, z); if (out[0] === 0 && out[1] === 0 && out[2] === 0) continue; if (!touched.has(w)) { touched.add(w); w.lo = i; w.hi = i; } else { if (i < w.lo) w.lo = i; if (i > w.hi) w.hi = i; } sum[k] += out[0]; sum[k + 1] += out[1]; sum[k + 2] += out[2];
         if (!w.lamp && no[j] * q.nx + no[j + 2] * q.nz < 0.3) hurt[i * 4] = Math.min(1, hurt[i * 4] + out[3]);
         if (w.dense) { sum[k + 3] = sum[k + 6] = sum[k]; sum[k + 4] = sum[k + 7] = sum[k + 1]; sum[k + 5] = sum[k + 8] = sum[k + 2]; }
         else { along(no[j], no[j + 1], no[j + 2]); for (let t = 0; t < 6; t += 3) { out.fill(0); push(q, W, x + tan[t] * E, y + tan[t + 1] * E, z + tan[t + 2] * E); sum[k + 3 + t] += out[0]; sum[k + 4 + t] += out[1]; sum[k + 5 + t] += out[2]; } }
@@ -111,7 +121,7 @@ export class Dents {
       }
       job.i = stop; if (stop >= n) this.queue.shift(); if (performance.now() > until) break;
     }
-    for (const w of touched) this.flush(w);
+    for (const w of touched) this.flush(w, w.lo, w.hi);
   }
   /** Ставит вершину на место и поворачивает нормаль вслед за металлом */
   private write(w: Work, i: number) {
@@ -121,7 +131,7 @@ export class Dents {
     V.set(at[j] + x, at[j + 1] + y, at[j + 2] + z).applyMatrix4(w.inv); w.geo.attributes.position.setXYZ(i, V.x, V.y, V.z);
     const e = w.inv.elements; V.set(e[0] * mx + e[4] * my + e[8] * mz, e[1] * mx + e[5] * my + e[9] * mz, e[2] * mx + e[6] * my + e[10] * mz).normalize(); w.geo.attributes.normal.setXYZ(i, V.x, V.y, V.z);
   }
-  private flush(w: Work) { w.dirty = true; for (const n of ['position', 'normal', 'hurt']) w.geo.attributes[n].needsUpdate = true; }
+  private flush(w: Work, lo = 0, hi = w.at.length / 3 - 1) { w.dirty = true; for (const n of ['position', 'normal', 'hurt']) { const a = w.geo.attributes[n] as THREE.BufferAttribute; a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize); a.needsUpdate = true; } }
   /** Разбивает стёкла света в углу машины */
   smash(corner: number) {
     this.dark |= corner; if (this.coming) { this.wait.push({ corner }); return; } for (const w of this.work.values()) if (w.lamp) { for (let i = 0; i < w.at.length / 3; i++) if (1 << ((w.at[i * 3] > 0 ? 1 : 0) + (w.at[i * 3 + 2] > 0 ? 2 : 0)) === corner) w.hurt[i * 4] = 1; this.flush(w); }

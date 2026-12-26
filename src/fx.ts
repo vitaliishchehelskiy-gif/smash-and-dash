@@ -1,5 +1,6 @@
 import type { Glow } from './lamps.ts';
 import * as THREE from 'three';
+import { tier } from './tier.ts';
 
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; grow: number; g: number; r: number; gr: number; b: number; a: number; rot?: number; spin?: number; kind?: number }
 const SMOKE_VS = `attribute vec4 c; attribute float s; attribute vec3 q; varying vec4 v; varying vec3 k; varying vec3 vp; varying vec2 wy; uniform float h;
@@ -50,7 +51,7 @@ class Points {
       p.vy -= p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < 0.05 && p.g) { p.y = 0.05; p.vy *= -0.4; } p.size += p.grow * dt;
       this.pos.set([p.x, p.y, p.z], i * 3); this.col.set([p.r, p.gr, p.b, p.a * a], i * 4); this.siz[i++] = p.size;
     }
-    this.geo.setDrawRange(0, i); for (const k of ['position', 'c', 's', 'q']) this.geo.attributes[k].needsUpdate = true;
+    this.points.visible = i > 0; this.geo.setDrawRange(0, i); if (i) for (const k of ['position', 'c', 's', 'q']) { const a = this.geo.attributes[k] as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, i * a.itemSize); a.needsUpdate = true; } // на видеокарту уходят только живые частицы
   }
 }
 /** Четыре разных клуба: плотность в альфе, наклон поверхности для света в r и g */
@@ -76,13 +77,13 @@ export class Fx {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.lp, 3));
     this.lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); this.lines.frustumCulled = false; camera.add(this.lines);
     const sg = new THREE.BufferGeometry(), N = Fx.SK, idx: number[] = []; sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 12), 3)); for (let i = 0; i < N; i++) idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2); sg.setIndex(idx);
-    this.skid = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x0c0d10, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })); this.skid.frustumCulled = false; scene.add(this.skid);
+    this.skid = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x0c0d10, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })); this.skid.frustumCulled = false; this.skid.visible = false; scene.add(this.skid);
   }
   private reset(i: number, z: number) { const a = Math.random() * Math.PI * 2, r = 2.6 + Math.random() * 5; this.lp.set([Math.cos(a) * r, Math.sin(a) * r * 0.7 + 0.6, z, Math.cos(a) * r, Math.sin(a) * r * 0.7 + 0.6, z - 3], i * 6); }
   height(h: number) { this.smokeP.mat.uniforms.h.value = this.glow.mat.uniforms.h.value = h; }
   /** Своя машина: перед ней дым реже. keep=1 — вид из салона, прятать нечего */
   car(root: THREE.Object3D, cam: THREE.Camera, half: readonly number[], inside: boolean, post: boolean) { const m = this.smokeP.mat, u = m.uniforms; /* с пост-обработкой прозрачность дыма остаётся в альфе кадра: по ней гасятся тени под дымом */ m.blending = post ? THREE.CustomBlending : THREE.NormalBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; u.keep.value = inside ? 1 : 0.05; cam.updateMatrixWorld(); u.car.value.copy(root.matrixWorld).invert().multiply(cam.matrixWorld); /* центр машины — на середине её высоты */ u.car.value.premultiply(M.makeTranslation(0, -0.65, 0)); u.half3.value.set(half[0], 0.7, half[1]); }
-  private puff(p: THREE.Vector3, v: THREE.Vector3, o: { sp: number; vy: number; life: number; size: number; grow: number; c: [number, number, number]; a: number; dark?: boolean }) { this.smokeP.emit({ x: p.x, y: p.y, z: p.z, vx: v.x + R() * o.sp, vy: o.vy, vz: v.z + R() * o.sp, life: o.life, max: o.life, size: o.size, grow: o.grow, g: 0, r: o.c[0], gr: o.c[1], b: o.c[2], a: o.a, rot: Math.random() * 6.28, spin: R() * 1.8, kind: Math.floor(Math.random() * 4) + (o.dark ? 4 : 0) }); }
+  private puff(p: THREE.Vector3, v: THREE.Vector3, o: { sp: number; vy: number; life: number; size: number; grow: number; c: [number, number, number]; a: number; dark?: boolean }) { if (tier.q < 1) { if (Math.random() < 0.5) return; o.size *= 1.2; o.a = Math.min(0.7, o.a * 1.45); } /* на низкой графике клубов вдвое меньше, но они плотнее */ this.smokeP.emit({ x: p.x, y: p.y, z: p.z, vx: v.x + R() * o.sp, vy: o.vy, vz: v.z + R() * o.sp, life: o.life, max: o.life, size: o.size, grow: o.grow, g: 0, r: o.c[0], gr: o.c[1], b: o.c[2], a: o.a, rot: Math.random() * 6.28, spin: R() * 1.8, kind: Math.floor(Math.random() * 4) + (o.dark ? 4 : 0) }); }
   smoke(p: THREE.Vector3, v: THREE.Vector3, dark = false, size = 0.7) { const c = dark ? 0.05 + Math.random() * 0.05 : 0.7; this.puff(v3.copy(p).add(v4.set(R() * 0.3, 0, R() * 0.3)), v, { sp: 1.6, vy: 1.1 + Math.random(), life: 1.1 + Math.random() * 0.5, size, grow: 2.6, c: [c, c, c * 1.05], a: dark ? 0.5 : 0.25, dark }); }
   /** Дым из-под шин: клочья стелются у колеса, расползаются и тают позади машины */
   tyre(p: THREE.Vector3, v: THREE.Vector3, k: number, tint?: [number, number, number]) { const c = 0.72 + Math.random() * 0.12, l = 0.8 + Math.random() * 0.8, b = -Math.random() * 0.14; v3.set(p.x + R() * 0.3 + v.x * b, p.y + 0.1 + Math.random() * 0.15, p.z + R() * 0.3 + v.z * b);
@@ -94,10 +95,10 @@ export class Fx {
   mark(i: number, p: THREE.Vector3, right: THREE.Vector3, on: boolean) {
     const L = this.last[i]; if (!on) { L.length = 0; return; }
     const a = p.clone().addScaledVector(right, -0.13), b = p.clone().addScaledVector(right, 0.13); a.y = b.y = 0.018;
-    if (L.length) { if (L[0].distanceToSquared(a) < 0.25) return; const at = this.skid.geometry.attributes.position as THREE.BufferAttribute; [L[0], L[1], a, b].forEach((q, k) => at.setXYZ(this.si * 4 + k, q.x, q.y, q.z)); at.needsUpdate = true; this.si = (this.si + 1) % Fx.SK; }
+    if (L.length) { if (L[0].distanceToSquared(a) < 0.25) return; const at = this.skid.geometry.attributes.position as THREE.BufferAttribute; [L[0], L[1], a, b].forEach((q, k) => at.setXYZ(this.si * 4 + k, q.x, q.y, q.z)); at.addUpdateRange(this.si * 12, 12); at.needsUpdate = true; this.skid.visible = true; this.si = (this.si + 1) % Fx.SK; }
     L[0] = a; L[1] = b;
   }
-  clear() { this.smokeP.clear(); this.glow.clear(); const a = this.skid.geometry.attributes.position as THREE.BufferAttribute; (a.array as Float32Array).fill(0); a.needsUpdate = true; this.last = [[], [], [], []]; }
+  clear() { this.smokeP.clear(); this.glow.clear(); const a = this.skid.geometry.attributes.position as THREE.BufferAttribute; (a.array as Float32Array).fill(0); a.clearUpdateRanges(); a.needsUpdate = true; this.skid.visible = false; this.last = [[], [], [], []]; }
   update(dt: number, power: number, speed: number, glowOn: boolean) {
     this.smokeP.update(dt); this.glow.update(dt, glowOn ? this.glows : []);
     const m = this.lines.material as THREE.LineBasicMaterial; m.opacity += (power * 0.6 - m.opacity) * Math.min(1, dt * 8); this.lines.visible = m.opacity > 0.01;
