@@ -264,11 +264,15 @@ const wheelCache = new Map<string, ReturnType<typeof makeWheel>>(), plateCache =
 export interface Hub { /** стойка: место, развал и вынос колеса */ axle: THREE.Group; at: THREE.Vector3; pivot: THREE.Group; left: boolean; front: boolean; R: number; w: number; stock: THREE.Object3D; stockCal: THREE.Group | null; own: THREE.Object3D | null; cal: THREE.Group | null }
 const caliper = (cal: THREE.Mesh, h: Hub) => { const o = new THREE.Group(), face = new THREE.Group(), c = cal.clone(); c.rotation.x = h.front === h.left ? 0.3 : Math.PI - 0.3; face.add(c); if (!h.left) face.rotation.y = Math.PI; o.add(face); return o; }; // спереди суппорт за осью, сзади — перед ней
 const turned = (g: THREE.Object3D, left: boolean) => { if (!left) g.rotation.y = Math.PI; return g; };
+/** Наклон колёс, с которым они отлиты в самой модели, рад. Без выпрямления колесо крутится вокруг чужой оси и бьёт восьмёркой */
+export const LEAN: Record<string, Record<string, number>> = { car3: { wheel_fl: -0.0415, wheel_rl: -0.0646, wheel_fr: 0.0772, wheel_rr: 0.0541 } };
 export function makeHubs(id: string, wheels: THREE.Object3D[], root: THREE.Object3D): Hub[] {
   const s = WHEELS[id];
   return wheels.map((w) => {
-    const b = new THREE.Box3().setFromObject(w), z = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), pivot = new THREE.Group(); pivot.name = w.name; pivot.rotation.order = 'YXZ'; const axle = new THREE.Group(); axle.position.copy(c); axle.add(pivot); root.add(axle);
-    const h: Hub = { axle, at: c.clone(), pivot, left: c.x > 0, front: c.z > 0, R: z.y / 2, w: z.x, stock: w, stockCal: null, own: null, cal: null };
+    const lean = LEAN[id]?.[w.name], at = new THREE.Box3().setFromObject(w).getCenter(new THREE.Vector3()); if (lean) { w.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), lean)); w.updateMatrixWorld(true); }
+    const b = new THREE.Box3().setFromObject(w, !!lean), z = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); if (lean) at.set(Math.sign(at.x) * (at.z > 0 ? 0.791 : 0.778), z.y / 2, at.z); // слева и справа поровну
+    const pivot = new THREE.Group(); pivot.name = w.name; pivot.rotation.order = 'YXZ'; const axle = new THREE.Group(); axle.position.copy(at); axle.add(pivot); root.add(axle);
+    const h: Hub = { axle, at, pivot, left: c.x > 0, front: c.z > 0, R: z.y / 2, w: z.x, stock: w, stockCal: null, own: null, cal: null };
     if (s) { let p = wheelCache.get(id); if (!p) wheelCache.set(id, (p = makeWheel(h.R, h.w, s))); root.remove(w); h.stock = turned(p.wheel.clone(true), h.left); h.stockCal = caliper(p.cal, h); axle.add(h.stockCal); } else w.position.sub(c);
     pivot.add(h.stock); return h;
   });
