@@ -30,6 +30,8 @@ export class Vehicle {
   wheelV = 0; delta = 0;
   gear = 1; rpm = 0.15; shifted = false; reverse = false;
   ax = 0; ay = 0; private load = 0;
+  /** насколько центр машины может уйти от оси дороги; tight — трасса с крутыми поворотами: внутри дуги дорога короче, и поворачивать надо резче */
+  reach = T.edge; tight = false;
   /** во сколько раз превышен пик сцепления: >1 — ось скользит */
   rearQ = 0; frontQ = 0;
   private nitro = false; private strain = 0; private light = 0; private kick = 0; private braked = 0; private onGas = 0; private shiftT = 0; private stopT = 0; private drag: number; private set: Drive;
@@ -40,7 +42,7 @@ export class Vehicle {
   }
   get top() { return T.topSpeed * this.car.speed; }
   /** Докуда может дойти центр машины: боком она шире, и нос с хвостом не должны пройти сквозь отбойник */
-  edge(yaw: number) { const [hw, hl] = this.car.half, a = Math.min(Math.abs(yaw), 1.4); return T.edge - Math.max(0, hl * Math.sin(a) - hw * (1 - Math.cos(a)) - 0.05); }
+  edge(yaw: number) { const [hw, hl] = this.car.half, a = Math.min(Math.abs(yaw), 1.4); return this.reach - Math.max(0, hl * Math.sin(a) - hw * (1 - Math.cos(a)) - 0.05); }
   /** Скорость машины на отсечке в этой передаче */
   private limit(g: number) { return T.gears[g - 1] * this.top; }
 
@@ -62,7 +64,7 @@ export class Vehicle {
 
   /** Когда зад срывается и когда снова цепляется */
   private breakaway(o: Body, inp: Pedals, V: number, slip: number, dt: number) {
-    const hard = Math.abs(inp.steer) > 0.6 && Math.abs(this.steer) > 0.5 && inp.steer * this.steer > 0, floor = inp.gas > 0.7 || inp.nitro, room = T.edge - o.d * Math.sign(inp.steer);
+    const hard = Math.abs(inp.steer) > 0.6 && Math.abs(this.steer) > 0.5 && inp.steer * this.steer > 0, floor = inp.gas > 0.7 || inp.nitro, room = this.reach - o.d * Math.sign(inp.steer);
     this.kick = Math.max(0, this.kick - dt / 0.45);
     // light — насколько разгружен зад после тормоза: вес возвращается не сразу. Считается только короткий тычок с газа:
     // долгое торможение перед чужой машиной и объезд зад не срывают
@@ -82,7 +84,8 @@ export class Vehicle {
     if (still && !held) { this.loose = this.drifting = false; this.strain = 0; }
   }
 
-  step(o: Body, inp: Pedals, k: number, dt: number) {
+  step(o: Body, inp: Pedals, bend: number, dt: number) {
+    const k = this.tight ? bend / (1 - bend * o.d) : bend;
     const { car, mu } = this, my = this.side * (1 + 0.5 * clamp(o.v / 90, 0, 1) ** 2), // на скорости машину прижимает воздухом
       m = car.kg, a = car.axles[0], b = car.axles[1], L = a + b, I = m * a * b * 0.75, h = dt / SUB;
     // Педали и руль двигаются с человеческой скоростью
@@ -139,7 +142,7 @@ export class Vehicle {
         // Страховка: поперёк дороги машина не остаётся
         if (Math.abs(yaw) > 1) r -= (Math.sign(yaw) * (Math.abs(yaw) - 1) * 60 + (r - k * vs) * 8) * h;
         this.rearQ = 1 + Math.min(5, sq * 0.22); this.frontQ = Math.min(1, Math.abs(Ff) / (my * Nf)) * 0.85; this.ax = as * c + ac * n; this.ay = ac * c - as * n; ax += this.ax / SUB; ay += this.ay / SUB;
-        s += (vs / (1 - k * d)) * h; d += vd * h; continue;
+        s += (vs / (1 - bend * d)) * h; d += vd * h; continue;
       }
       const lim = grip * 0.93 * Math.sqrt(1 - 0.4 * this.brake * this.brake), ayTo = clamp(need + (vdTo - vd) * 7, -lim, lim);
       // Резкий тормоз в повороте разгружает зад, и его немного выносит
@@ -180,7 +183,7 @@ export class Vehicle {
       // Страховка: поперёк дороги машина не остаётся
       if (Math.abs(yaw) > 1) r -= (Math.sign(yaw) * (Math.abs(yaw) - 1) * 60 + r * 8) * h;
       yaw += r * h; vs = u * Math.cos(yaw) - w * Math.sin(yaw); vd = u * Math.sin(yaw) + w * Math.cos(yaw);
-      const sd = vs / (1 - k * d); yaw -= k * sd * h; s += sd * h; d += vd * h;
+      const sd = vs / (1 - bend * d); yaw -= bend * sd * h; s += sd * h; d += vd * h;
     }
     // Остановка: дальше держит трение покоя
     const idle = this.gas < 0.02, slow = Math.hypot(u, w) < 0.35;

@@ -2,18 +2,19 @@ import * as THREE from 'three';
 import './style.css';
 import { CARS, DRIVE_MAX, PRESETS, T, TUNE, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
 import { inYT, sdk } from './sdk.ts';
-import { lang as language, setLang, t } from './i18n.ts';
+import { clock, lang as language, setLang, t } from './i18n.ts';
 import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
 import { giveGift, newCar, parse, store, type Save } from './save.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
-import { Road, type Frame } from './road.ts';
+import type { Frame, Road } from './road.ts';
+import { makeRoad } from './circuit.ts';
 import { Sim, type Input, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
 import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import { UI, type TaskRow } from './ui.ts';
-import { label, met, part, payOf, refill, type Task } from './tasks.ts';
+import { label, met, onTrack, part, payOf, refill, type Task } from './tasks.ts';
 import { pedal, TouchWheel } from './controls.ts';
 import { Post } from './post.ts';
 
@@ -24,7 +25,7 @@ const canvas = $<HTMLCanvasElement>('view'), cracks = $<HTMLCanvasElement>('crac
 let save: Save = parse('');
 let mode: Mode = 'load', held = false; // held — YouTube попросил остановиться
 let sim: Sim, view: CarView;
-let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' = 'none';
+let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' = 'none';
 let recordBefore = 0;
 /** Задания этого заезда; выполненное остаётся в списке до конца, в сохранении его уже сменило новое */
 let runTasks: { task: Task; done: boolean }[] = [];
@@ -126,8 +127,8 @@ async function openTab(c: Cat) { await toMenu(); tune = c; const id = mine().tun
 async function toMenu() { setting = false; tune = ''; tryId = ''; fx.clear(); await setCar(CARS[gIndex].id); ui.tuning(CARS[gIndex].id, save); }
 function setPlate(text: string) { const o = mine(); if (!o || tune !== 'plate') return; o.tune.plate = cleanPlate(text).trim(); store(save); view.tune(o.tune, o.color, view.rim); }
 function startRun() {
-  const seed = (Math.random() * 1e9) | 0, road = new Road(makeRng(seed), save.map === 2);
-  sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0, save.owned[save.car].set); newTasks(); runTasks = save.tasks.map((task) => ({ task, done: false })); sound.engine(save.car);
+  const seed = (Math.random() * 1e9) | 0, road = makeRoad(makeRng(seed), save.map);
+  sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0, save.owned[save.car].set); newTasks(); runTasks = save.tasks.filter((x) => !road.lap || onTrack(x)).map((task) => ({ task, done: false })); sound.engine(save.car);
   world.setRoad(road, seed); view.repair(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best;
   shake = 0; stand = 0; acc = 0; pitch = roll = 0; susp.pv = susp.rv = susp.y = susp.yv = 0; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
   ui.close(); ui.hud(rows(true)); mode = 'run';
@@ -165,7 +166,7 @@ async function action(a: string) {
       case 'resume': ui.close(); mode = 'run'; last = performance.now(); break;
       case 'again': await betweenRuns(); await setCar(save.car); startRun(); break;
       case 'garage': if (mode === 'pause') settle(); else if (mode === 'result') await betweenRuns(); await toGarage(); break;
-      case 'start': { const id = CARS[gIndex].id; if (!save.owned[id]) break; await setCar(id); save.car = id; store(save); startRun(); break; }
+      case 'start': { if (dialog === 'maps') back(); const id = CARS[gIndex].id; if (!save.owned[id]) break; await setCar(id); save.car = id; store(save); startRun(); break; }
       case 'continue': await ad('continue-run', () => { revived = true; sim.revive(); ui.close(); crackLevel = 2; drawCracks(); mode = 'run'; last = performance.now(); }); break;
       case 'double': await ad('double-coins', () => { bonus = banked; save.coins += bonus; store(save); sound.buy(); showResult(); }); break;
       case 'prev': await showCar(-1); break;
@@ -173,7 +174,8 @@ async function action(a: string) {
       case 'color': { const id = CARS[gIndex].id, o = save.owned[id]; if (!o) { view.setColor(+v); break; } o.color = +v; store(save); if (tune !== null) await fitItem(tryId); else { view.tune(o.tune, o.color, view.rim); ui.garage(gIndex, save, rows(false)); } break; }
       case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
       case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
-      case 'map': save.map = v === '1' ? 1 : v === '2' ? 2 : 0; store(save); applyMap(); ui.garage(gIndex, save, rows(false)); break;
+      case 'map': save.map = v === '1' ? 1 : v === '2' ? 2 : v === '3' ? 3 : 0; store(save); ui.maps(save, !!save.owned[CARS[gIndex].id]); break; // сама карта строится, когда выбор закрыт
+      case 'maps': if (mode === 'garage' && tune === null) { dialog = 'maps'; mapWas = save.map; ui.maps(save, !!save.owned[CARS[gIndex].id]); } break;
       case 'tune': if (mine()) await toMenu(); break;
       case 'setup': if (tune === '' && mine()) { setting = true; ui.setup(CARS[gIndex].id, save); } break;
       case 'preset': case 'knob': case 'tyre': {
@@ -197,17 +199,18 @@ async function action(a: string) {
     }
   } catch (e) { console.error(e); sdk.error(); } finally { adBusy = false; }
 }
-function back() { if (dialog === 'credits') { dialog = 'settings'; ui.settings(save); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
+let mapWas = 0;
+function back() { if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits') { dialog = 'settings'; ui.settings(save); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
 function escape() { if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
 /** Дымка прячет край мира; на серпантине дорога петляет, поэтому край ближе */
-const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality === 0 ? 255 : save.map === 2 ? 340 : 370; };
+const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality === 0 ? 255 : save.map === 3 ? 520 : save.map === 2 ? 340 : 370; };
 const skies: ReturnType<typeof makeSky>[] = [];
 /** Город или загород: своё небо, отражения и окружение */
 function applyMap() {
   const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = sky.background; scene.environment = save.quality ? env : null;
-  world.setMap(m); world.setRoad((garageRoad = new Road(makeRng(4), m === 2)), 4); fogFar();
+  world.setMap(m); world.setRoad((garageRoad = makeRoad(makeRng(4), m)), 4); fogFar();
 }
 function applyQuality() {
   const q = save.quality;
@@ -243,7 +246,7 @@ function drawCracks() {
   }
 }
 
-let garageRoad = new Road(makeRng(4));
+let garageRoad: Road = makeRoad(makeRng(4), 0);
 const F: Frame = { x: 0, z: 0, h: 0, k: 0 }, F2: Frame = { x: 0, z: 0, h: 0, k: 0 }, vel = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qRoot = new THREE.Quaternion(), qCam = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), right = new THREE.Vector3();
 let camYaw = 0, camSide = 0, fov = 70, shake = 0, stand = 0, acc = 0, last = 0, pitch = 0, roll = 0, bump = 0, smokeT = 0;
 let gasWas = 0, popT = 0;
@@ -284,6 +287,7 @@ function events() {
     case 'escaped': ui.pop(`${t('escaped')} +${e.points}`, 'g'); sound.full(); if (hintK === 'police') hint(null); break;
     case 'copDown': ui.pop(`${t('copDown')} +${e.points}`, 'b'); sound.hit(true); shake = Math.max(shake, 0.6); break;
     case 'press': sound.scrape(); shake = Math.max(shake, 0.3); v1.set(-e.side * 0.95, 0.4, 0.6).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 12); break;
+    case 'lap': { const ms = Math.round(e.sec * 1000), best = !save.lap || ms < save.lap; if (best) { save.lap = ms; store(save); } ui.pop(`${t('lap')} ${e.n} · ${clock(e.sec)}`, 'b'); if (best) ui.pop(t('bestLap'), 'g'); ui.flash('#fff'); sound.full(); break; }
     case 'busted': sound.deny(); break;
   }
   sim.ev.length = 0;
@@ -294,7 +298,7 @@ function tutorial() {
   if (sim.v < 1 && !sim.dead) { stand += T.dt; if (stand > (save.runs ? 1.2 : 0.2) && hintK === null) hint(ui.touch ? 'hintGas' : 'hintKeys', 60); } else { if (hintK === 'hintGas' || hintK === 'hintKeys') { if (sim.v > 6) hint(null); } stand = 0; }
   if (save.runs > 0 || revived) return; const q = sim.moving;
   const once = (a: number, b: number) => q >= a && q < b;
-  if (once(0.1, 0.13) && ui.touch) hint(save.pad ? 'hintSteer' : 'hintWheel', 2.2, !!save.pad); else if (once(2.15, 2.18)) hint('hintNear', 2.2);
+  if (once(0.1, 0.13) && ui.touch) hint(save.pad ? 'hintSteer' : 'hintWheel', 2.2, !!save.pad); else if (once(2.15, 2.18) && !sim.road.lap) hint('hintNear', 2.2);
   else { const c = sim.road.nextCurve(sim.s); if (c && !driftShown && sim.s > c.a - 25 && q > 5) { driftShown = true; hint(ui.touch ? 'hintHand' : 'hintDrift', 4.5); } }
 }
 let driftShown = false, blink = 0;
@@ -302,10 +306,10 @@ let driftShown = false, blink = 0;
 const gearName = () => (sim.v < -0.1 ? 'R' : sim.v < 0.1 ? 'N' : String(sim.gear));
 function drawRun(dt: number, active: boolean) {
   // Экран обновляется чаще или реже физики: рисуем положение на момент кадра, иначе машина дёргается
-  const ah = acc, S = sim.s + sim.v * ah, D = clamp(sim.d + sim.vd * ah, -T.edge, T.edge);
+  const ah = acc, near = 1 - sim.road.at(sim.s, F).k * sim.d, S = sim.s + (sim.v / near) * ah, D = clamp(sim.d + sim.vd * ah, -sim.veh.reach, sim.veh.reach); // внутри дуги отметка дороги бежит быстрее машины
   const f = sim.road.at(S, F), slip = sim.slip, def = view.def;
   world.update(sim.s); world.life.update(sim.road, sim.s, active ? dt : 0); world.light(f.x, f.z, f.h);
-  place(view.root, S, D, sim.yaw + (sim.yawRate - f.k * sim.v) * ah);
+  place(view.root, S, D, sim.yaw + (sim.yawRate - (f.k * sim.v) / near) * ah);
   // Руль и колёса показывают настоящий угол из физики, в заносе это контрруление
   steerView.v += (clamp(sim.wheelAngle * 2.6, -2.4, 2.4) - steerView.v) * Math.min(1, dt * 14);
   view.setSteer(steerView.v, sim.wheelAngle); if (active) view.roll(sim.v * dt, sim.veh.wheelV * dt);
@@ -416,7 +420,7 @@ function tick(now: number, draw: boolean) {
     acc += real;
     while (acc >= T.dt && mode === 'run') { acc -= T.dt; sim.step(readInput()); events(); } checkTasks();
     if ((mode as Mode) === 'run') { tutorial(); if (hintT > 0 && (hintT -= real) <= 0) hint(null); }
-    ui.update({ score: sim.score, mult: sim.mult, chain: sim.chain, durability: sim.durability, nitro: sim.nitroT > 0 ? sim.nitroT / sim.nitroDur : sim.nitro, nitroOn: sim.nitroT > 0, kmh: sim.v * 3.6, gear: gearName(), on: lit(), wheel: wheel.angle || clamp(steerView.v, -1, 1) * 0.6, tasks: runTasks.map((r) => (r.done ? 1 : part(r.task, sim))), chase: sim.police.on ? Math.max(0, T.copTime - sim.police.time) : -1, caught: sim.police.caught });
+    ui.update({ score: sim.score, mult: sim.mult, chain: sim.chain, durability: sim.durability, nitro: sim.nitroT > 0 ? sim.nitroT / sim.nitroDur : sim.nitro, nitroOn: sim.nitroT > 0, kmh: sim.v * 3.6, gear: gearName(), on: lit(), wheel: wheel.angle || clamp(steerView.v, -1, 1) * 0.6, tasks: runTasks.map((r) => (r.done ? 1 : part(r.task, sim))), chase: sim.police.on ? Math.max(0, T.copTime - sim.police.time) : -1, caught: sim.police.caught, lap: sim.road.lap ? sim.lap : -1, lapTime: sim.lapTime });
   }
   const active = mode === 'run', dt = active ? real : 0;
   if (mode === 'garage') drawGarage(real); else if (mode !== 'load') drawRun(active ? real : 0, active);

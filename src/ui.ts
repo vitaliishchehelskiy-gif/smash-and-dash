@@ -1,5 +1,5 @@
 import { CARS, CREDITS, DRIVE_MAX, PRESETS, UPGRADES, UPGRADE_MAX, upgradeCost } from './config.ts';
-import { lang, num, t, type Key } from './i18n.ts';
+import { clock, lang, num, t, type Key } from './i18n.ts';
 import type { Drive } from './config.ts';
 import { ART, DEFS, WHEEL } from './controls.ts';
 import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item } from './parts.ts';
@@ -9,8 +9,10 @@ const S = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="$
 const I = { gas: S('M8 2h7l1 13H8zM6 17h12v2H6zM10 5h3v1.500h-3zM10 8.500h3V10h-3zM10 12h3v1.500h-3z'), brake: S('M4 7h16v8H4zM10.500 1h3v5h-3zM7 9.500h2V13H7zM11 9.500h2V13h-2zM15 9.500h2V13h-2zM6 18h12v2H6z'), cam: S('M4 7h3.500l1.500-2.500h6L16.500 7H20a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 20 19H4a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 4 7zm8 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'), pause: S('M6 4h4v16H6zM14 4h4v16h-4z'), gear: S('M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.500h-4l-.4 2.500a7.500 7.500 0 0 0-1.700 1l-2.400-1-2 3.400 2 1.600a7.600 7.600 0 0 0 0 2l-2 1.600 2 3.400 2.400-1a7.500 7.500 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.500 7.500 0 0 0 1.700-1l2.400 1 2-3.400zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z'), left: S('M16 3 7 12l9 9 2.500-2.500L12 12l6.500-6.500z'), right: S('M8 3l9 9-9 9-2.500-2.500L12 12 5.500 5.500z'), nitro: S('M13 2 4 14h6l-1 8 9-12h-6z'), drift: S('M3 17c4 0 5-2 6-5s3-6 8-6V3l5 4.500L17 12V9c-3 0-4 1.500-5 4.500S9 20 3 20zM3 11c2 0 3-.8 3.600-2.500L8.800 10C7.800 12.500 6 14 3 14z') };
 const btn = (id: string, label: string, cls = '') => `<button class="btn ${cls}" data-a="${id}"><span>${label}</span></button>`;
 const bar = (v: number, n: number, c = '') => `<div class="bar" ${c ? `style="--c:${c}"` : ''}>${Array.from({ length: n }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('')}</div>`;
+/** Снимок карты сверху из maps.webp: четыре рядом */
+const top = (m: number) => `<i class="top" style="background-position:${(m / 3) * 100}% 0"></i>`;
 const coin = '<span class="coin"></span>';
-export interface Hud { score: number; mult: number; chain: number; durability: number; nitro: number; nitroOn: boolean; kmh: number; gear: string; on: string; /** поворот руля на экране, рад */ wheel: number; /** сделано по заданиям, 0..1 */ tasks: number[]; /** секунд до конца погони, −1 — погони нет */ chase: number; caught: number }
+export interface Hud { score: number; mult: number; chain: number; durability: number; nitro: number; nitroOn: boolean; kmh: number; gear: string; on: string; /** поворот руля на экране, рад */ wheel: number; /** сделано по заданиям, 0..1 */ tasks: number[]; /** секунд до конца погони, −1 — погони нет */ chase: number; /** номер круга и его время; −1 — не дрифт-трасса, 0 — старт ещё впереди */ lap: number; lapTime: number; caught: number }
 export interface Result { score: number; best: number; record: boolean; coins: number; passes: number; top: number; canContinue: boolean; canDouble: boolean; busted: boolean; tasks: TaskRow[] }
 export interface TaskRow { text: string; pay: number; k: number; done: boolean }
 const taskList = (l: TaskRow[], cls = '') => (l.length ? `<div class="tasks ${cls}">${l.map((x) => `<div class="tk ${x.done ? 'ok' : ''}"><span>${x.done ? '✓ ' : ''}${x.text}</span><b>${coin}${num(x.pay)}</b><i style="width:${Math.round(x.k * 100)}%"></i></div>`).join('')}</div>` : '');
@@ -59,7 +61,8 @@ export class UI {
     this.set('bn', h.nitro >= 1 && !h.nitroOn, () => this.pads.nitro.classList.toggle('full', h.nitro >= 1 && !h.nitroOn));
     this.set('on', h.on, () => { const on = h.on.split(' '); for (const k in this.pads) this.pads[k].classList.toggle('on', on.includes(k)); });
     h.tasks.forEach((v, i) => { const w = Math.round(v * 50) * 2; this.set('tk' + i, w, () => { const e = this.main.querySelectorAll<HTMLElement>('.tasks.run .tk i')[i]; if (e) e.style.width = w + '%'; }); });
-    const cz = h.chase < 0 ? '' : h.caught > 0.12 ? t('keepGo') : String(Math.ceil(h.chase)); this.set('cz', cz, () => { $.cz.hidden = !cz; $.cz.children[0].textContent = t('chase'); $.cz.children[1].textContent = cz; });
+    if (h.lap >= 0) { const v = h.lap ? clock(h.lapTime) : '–'; this.set('cz', h.lap + v, () => { $.cz.hidden = false; $.cz.classList.add('lap'); $.cz.children[0].textContent = h.lap ? `${t('lap')} ${h.lap}` : t('toStart'); $.cz.children[1].textContent = v; }); }
+    else { const cz = h.chase < 0 ? '' : h.caught > 0.12 ? t('keepGo') : String(Math.ceil(h.chase)); this.set('cz', cz, () => { $.cz.hidden = !cz; $.cz.children[0].textContent = t('chase'); $.cz.children[1].textContent = cz; }); }
     this.set('ge', h.gear, () => ($.ge.textContent = h.gear));
   }
   pop(text: string, cls = '') { const p = this.$.po; if (!p) return; const d = document.createElement('div'); d.textContent = text; d.className = cls; d.style.top = p.children.length * 26 + 'px'; p.append(d); setTimeout(() => d.remove(), 1000); while (p.children.length > 4) p.firstChild!.remove(); }
@@ -77,6 +80,10 @@ export class UI {
   settings(s: Save) {
     const seg = (a: string, cur: number, l: string[]) => `<span class="seg">${l.map((x, i) => btn(`${a}:${i}`, x, i === cur ? '' : 'dark')).join('')}</span>`;
     this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="row"><span>${t('quality')}</span>${seg('q', s.quality, [t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div><div class="row"><span>${t('shake')}</span>${seg('shake', s.shake ? 0 : 1, [t('on'), t('off')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div><div class="row"><span>${t('vib')}</span>${seg('vib', s.vib ? 0 : 1, [t('on'), t('off')])}</div>` : ''}${btn('credits', t('credits'), 'dark')}${btn('back', t('back'))}</div></div>`;
+  }
+  /** Выбор карты: каждая показана сверху */
+  maps(s: Save, own: boolean) {
+    this.over.innerHTML = `<div class="dlg solid"><div class="pick"><h1>${t('pickMap')}</h1><div class="mapg">${([0, 1, 2, 3] as const).map((m) => `<button class="mapc ${s.map === m ? 'on' : ''}" data-a="map:${m}" aria-pressed="${s.map === m}">${top(m)}<b>${t(`map${m}`)}</b><small>${t(`mapd${m}`)}${m === 3 && s.lap ? ` · ${t('bestIs').toLowerCase()} ${clock(s.lap / 1000)}` : ''}</small></button>`).join('')}</div><div class="gor">${btn('back', t('done'), 'dark')}${own ? btn('start', t('start'), 'big') : ''}</div></div></div>`;
   }
   credits() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(38em,94vw)"><h1>${t('credits')}</h1>${CREDITS.map((c) => `<div class="cred"><b>${c.title}</b> — ${c.author}<br>${c.license} · ${c.src}</div>`).join('')}<div class="cred">${t('creditsNote')}<br>CC BY 4.0: creativecommons.org/licenses/by/4.0</div>${btn('back', t('back'))}</div></div>`; }
   private bar2(s: Save) { return `<div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div><div class="turn">${t('turn')}</div>`; }
@@ -121,6 +128,6 @@ export class UI {
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
       ${tasks.length ? `<div class="gt"><small>${t('tasks')}</small>${taskList(tasks)}</div>` : ''}
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>
-      <div class="go gm"><div class="maps">${(['map0', 'map1', 'map2'] as const).map((k, m) => btn('map:' + m, t(k), s.map === m ? '' : 'dark')).join('')}</div><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
+      <div class="go gm"><button class="mapb" data-a="maps" aria-label="${t('pickMap')}">${top(s.map)}<b>${t(`map${s.map}`)}</b></button><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
   }
 }

@@ -5,6 +5,7 @@ import { makeRng } from './rng.ts';
 import type { Road } from './road.ts';
 import { Country } from './country.ts';
 import { Mountain } from './mountain.ts';
+import { Drift } from './drift.ts';
 import { asphaltN, asphaltR, canvas, data, extend, grassTexture, gray, noise, normalMap, roadTexture, type Patch, type Slot } from './surface.ts';
 import { facadeExtras, Life, paintGeo, props, sway } from './city.ts';
 
@@ -142,7 +143,7 @@ export class World {
   private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: THREE.Material; low: THREE.Material }[] = [];
   private dir = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
   private ground: THREE.Material[] = []; private grounds: THREE.Material[][] = [];
-  private lands: (Country | Mountain | undefined)[] = []; private get land() { return this.lands[this.map]; } private map = 0; private q = 2; private makeLand!: (map: number) => Country | Mountain;
+  private lands: (Country | Mountain | Drift | undefined)[] = []; private get land() { return this.lands[this.map]; } private map = 0; private q = 2; private makeLand!: (map: number) => Country | Mountain | Drift;
   life: Life; seed = 1; count = N; private near = 6;
   /** 0 — без теней и рельефа, 1 — тени 1024, 2 — тени 2048 */
   quality(q: number) {
@@ -151,7 +152,7 @@ export class World {
     for (const w of this.swap) w.mesh.material = q > 1 ? w.std : w.low;
     [this.ground[0], this.ground[1]] = this.grounds[q]; for (const c of this.chunks) c.mesh.material = this.ground;
   }
-  /** 0 — город, 1 — за городом, 2 — серпантин. Карта строится при первом выборе. После смены нужен setRoad */
+  /** 0 — город, 1 — за городом, 2 — серпантин, 3 — дрифт-трасса. Карта строится при первом выборе. После смены нужен setRoad */
   setMap(map: number) {
     this.map = map; if (map && !this.land) { this.lands[map] = this.makeLand(map); this.land!.quality(this.q); }
     const on = new Set((map ? this.land! : this).inst.map((i) => i.mesh)); for (const i of [...this.inst, ...this.lands.flatMap((l) => l?.inst ?? [])]) i.mesh.visible = on.has(i.mesh);
@@ -162,7 +163,7 @@ export class World {
   light(x: number, z: number, h: number) { // солнце держится почти за спиной и в поворотах, иначе дома закрывают всю улицу
     this.land?.follow(x, z); const f = 24, st = 92 / this.sun.shadow.mapSize.x;
     const t = this.sun.target.position.set(x + Math.sin(h) * f, 0, z - Math.cos(h) * f); t.x = Math.round(t.x / st / 8) * st * 8; t.z = Math.round(t.z / st / 8) * st * 8;
-    this.sun.position.copy(t).addScaledVector(this.dir.copy(SUN).applyAxisAngle(this.up, -h), 95);
+    this.sun.position.copy(t).addScaledVector(this.dir.copy(SUN).applyAxisAngle(this.up, this.map === 3 ? 0 : -h), 95);
   }
 
   constructor(scene: THREE.Scene) {
@@ -223,7 +224,7 @@ export class World {
     const pole = new THREE.CylinderGeometry(0.05, 0.05, 1.2, 5).translate(0, 0.5, 0); single('pole', pole, new THREE.MeshLambertMaterial({ color: 0x777d85 }), N * 5);
     for (const p of props()) { const im = new THREE.InstancedMesh(p.geo, p.mat, p.n); im.frustumCulled = false; im.castShadow = !!p.shadow; im.receiveShadow = !(p.mat as THREE.MeshBasicMaterial).isMeshBasicMaterial; if (p.tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind: p.kind, mesh: im }); }
     this.life = new Life(this.group);
-    this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad\d)$/.test(i.kind)); return map === 2 ? new Mountain(this.group, N + 3, { crown, leaf }, shared, HAZE) : new Country(this.group, N, { trunk, crown, leaf }, shared); };
+    this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad\d)$/.test(i.kind)); return map === 3 ? new Drift(this.group, { trunk, crown, leaf }) : map === 2 ? new Mountain(this.group, N + 3, { crown, leaf }, shared, HAZE) : new Country(this.group, N, { trunk, crown, leaf }, shared); };
   }
 
   setRoad(road: Road, seed: number) { this.road = road; this.seed = seed; this.first = -99; this.slots.clear(); this.chunks.forEach((c) => (c.idx = -999)); for (const l of this.lands) l?.set(seed); this.life.reset(); }

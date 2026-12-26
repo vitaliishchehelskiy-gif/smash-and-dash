@@ -29,6 +29,8 @@ export function refill(list: Task[], done: number, first: boolean): Task[] {
   while (out.length < 3) { const free = TASKS.filter((k) => !out.some((t) => t.k === k.id || (COP.includes(t.k) && COP.includes(k.id)))), k = free[Math.floor(r() * free.length)]; out.push({ k: k.id, l: Math.min(2, Math.floor((done / 6) * (0.6 + r() * 0.8))) }); }
   return out;
 }
+/** На дрифт-трассе нет машин, полиции и длинных прямых: эти задания ждут другой карты */
+export const onTrack = (t: Task) => !['near', 'chain', 'speed', ...COP].includes(t.k);
 /** Выполнено ли задание в этом заезде */
 export const met = (t: Task, s: Sim) => kindOf(t).of(s) >= goalOf(t);
 /** Текст задания и сделанное: 0..1 и строкой */

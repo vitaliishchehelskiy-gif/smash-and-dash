@@ -1,4 +1,4 @@
-import { T } from './config.ts';
+import { ROAD_HALF, T } from './config.ts';
 import { clamp, lerp, type Rng } from './rng.ts';
 
 export const STEP = 2;
@@ -9,6 +9,7 @@ export class Road {
   private xs: number[] = []; private zs: number[] = []; private hs: number[] = []; private ks: number[] = [];
   private curves: { a: number; b: number; k: number }[] = [];
   private planned = 0; private lastSign = 0; private rng: Rng; /** горный серпантин: длинные крутые дуги почти без прямых */ readonly mountain: boolean;
+  /** длина круга, м; 0 — дорога бесконечная */ lap = 0; /** полуширина асфальта */ half = ROAD_HALF;
   constructor(rng: Rng, mountain = false) {
     this.rng = rng; this.mountain = mountain;
     this.xs.push(0); this.zs.push(0); this.hs.push(0); this.ks.push(0);

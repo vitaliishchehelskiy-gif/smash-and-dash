@@ -1,6 +1,7 @@
 import { DAMAGE_MULT, LANES, T, TRAFFIC, stageOf, type CarDef, type Drive, type TrafficDef } from './config.ts';
 import { approach, clamp, lerp, type Rng } from './rng.ts';
 import { Road } from './road.ts';
+import { GRID, START } from './circuit.ts';
 import { Vehicle } from './vehicle.ts';
 import { Police } from './police.ts';
 
@@ -15,7 +16,7 @@ export type Ev =
   | { t: 'hit'; dmg: number; front: boolean; side: number; from: number; to: number }
   | { t: 'shift' } | { t: 'nitro' } | { t: 'nitroEnd' } | { t: 'nitroFull' } | { t: 'driftStart' } | { t: 'driftEnd'; points: number }
   | { t: 'scrape'; side: number } | { t: 'chainLost' } | { t: 'dead' } | { t: 'over' }
-  | { t: 'police'; n: number } | { t: 'escaped'; points: number } | { t: 'copDown'; points: number; id: number } | { t: 'press'; side: number } | { t: 'busted' };
+  | { t: 'police'; n: number } | { t: 'escaped'; points: number } | { t: 'copDown'; points: number; id: number } | { t: 'press'; side: number } | { t: 'busted' } | { t: 'lap'; n: number; sec: number };
 
 /** Логика заезда без графики: физика игрока, трафик, очки. Шаг фиксированный. */
 export class Sim {
@@ -31,12 +32,14 @@ export class Sim {
   traffic: Traffic[] = []; ev: Ev[] = []; police = new Police(); /** догнала полиция */ busted = false;
   /** Для заданий: лучший занос в секундах, лучшая серия, очки за заносы, метры без ударов, сколько раз включали нитро */
   stat = { drift: 0, chain: 0, slide: 0, clean: 0, nitro: 0 }; private cleanFrom = 0;
+  /** Дрифт-трасса: номер круга (0 — ещё не проехал старт) и секунды с его начала */ lap = 0; lapTime = 0; private lapAt = 0;
   private nextRow = 95; private freeLane = 2; private tid = 0; private wallT = 0; private scrapeT = 0; private scripted = 0;
   readonly nitroDur: number; readonly dmgK: number;
 
   constructor(road: Road, car: CarDef, lv: Levels, rng: Rng, first = false, set?: Drive) {
     this.road = road; this.car = car; this.rng = rng; this.first = first;
     this.veh = new Vehicle(car, lv.handling, set);
+    this.lapAt = road.lap ? START : 0; if (road.lap) { this.veh.reach = road.half - 0.15; this.veh.tight = true; this.d = GRID[0][1]; }
     this.nitroDur = T.nitroTime * (1 + 0.08 * lv.nitro); this.dmgK = 1 - 0.06 * lv.armor;
     if (first) this.nextRow = 420;
   }
@@ -59,15 +62,25 @@ export class Sim {
     if (this.over) return;
     this.time += dt; if (this.v > 7) this.moving += dt;
     this.player(inp, dt);
-    this.spawn(dt);
-    this.moveTraffic(dt);
-    if (!this.dead) this.contacts();
-    this.police.step(this, dt);
+    if (this.road.lap) this.laps(dt);
+    else {
+      this.spawn(dt);
+      this.moveTraffic(dt);
+      if (!this.dead) this.contacts();
+      this.police.step(this, dt);
+    }
     if (this.chain && (this.chainT -= dt) <= 0) { this.chain = 0; this.ev.push({ t: 'chainLost' }); }
     this.invuln = Math.max(0, this.invuln - dt);
     if (this.dead && (this.deadT += dt) > 1.6) { this.over = true; this.ev.push({ t: 'over' }); }
   }
 
+  /** Круги дрифт-трассы: время идёт от клетчатой линии до неё же */
+  private laps(dt: number) {
+    if (this.lap) this.lapTime += dt;
+    if (this.dead || this.s < this.lapAt) return; this.lapAt += this.road.lap;
+    if (this.lap) { this.score += T.lapPoints * this.mult; this.ev.push({ t: 'lap', n: this.lap, sec: this.lapTime }); }
+    this.lap++; this.lapTime = 0;
+  }
   private player(inp: Input, dt: number) {
     const want = this.dead ? 0 : clamp(inp.steer, -1, 1), k = this.road.at(this.s).k;
     this.veh.step(this, { steer: want, gas: clamp(inp.gas, 0, 1), brake: clamp(inp.brake, 0, 1), drift: inp.drift, hand: inp.drift && want === 0 && inp.gas < 0.1, nitro: this.nitroT > 0, dead: this.dead }, k, dt);
@@ -89,6 +102,7 @@ export class Sim {
       const e = Math.sign(this.d), hit = this.vd * e; this.d = e * lim;
       if (this.yaw * e > 0) this.yaw -= this.yaw * Math.min(1, dt * 4) * clamp((Math.abs(this.v) + this.gas * 3) / 8, 0, 1);
       if (hit > 0) {
+        if (this.road.lap && hit > T.wallHit && this.invuln <= 0 && !this.dead) { this.hurt(T.hit * 0.6 * clamp((hit - T.wallHit) / 9, 0.12, 1), false, e); this.invuln = 0.6; }
         if (hit > 0.75 && this.scrapeT <= 0) { this.ev.push({ t: 'scrape', side: e }); this.scrapeT = 0.5; }
         this.vd = -e * hit * 0.12; this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), hit * 0.25); this.yawRate = this.yawRate * 0.5 - e * Math.min(0.7, hit * 0.09) * clamp(this.v / 15, 0, 1);
       }
@@ -104,7 +118,7 @@ export class Sim {
     this.score += Math.max(0, this.v) * dt * this.mult;
     if (this.drifting && Math.abs(this.slip) > 0.17) {
       this.driftSec += dt;
-      const edge = 1 + Math.abs(this.d) / T.edge, p = T.driftPoints * dt * edge * Math.min(2, 0.7 + this.driftSec * 0.4) * this.mult;
+      const edge = 1 + Math.abs(this.d) / this.veh.reach, p = T.driftPoints * dt * edge * Math.min(2, 0.7 + this.driftSec * 0.4) * this.mult;
       this.score += p; this.driftPts += p; this.stat.slide += p; this.stat.drift = Math.max(this.stat.drift, this.driftSec);
       this.addNitro(T.driftNitro * dt);
     }
@@ -222,7 +236,7 @@ export class Sim {
     const room = side > 0 ? 6.2 - t.d : t.d + 6.2;
     const mine = room < 0.5 ? 1 : 1 - km;
     if (!along) t.d = clamp(t.d + side * penD * (1 - mine), -6.2, 6.2);
-    if (along) { if (power < 0.05) return; } else this.d = clamp(this.d - side * penD * mine, -T.edge, T.edge);
+    if (along) { if (power < 0.05) return; } else this.d = clamp(this.d - side * penD * mine, -this.veh.reach, this.veh.reach);
     const kick = clamp(this.v / 15, 0, 1); this.vd = -side * (along ? 2 * power : 5) * (1 - km) * kick;
     // Удар раскручивает кузов и на мгновение срывает заднюю ось
     this.yawRate += side * (along ? -1.5 * power : ds > 0 ? -1.1 : 1.3) * (1.3 - km) * kick;
