@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD_HALF } from './config.ts';
-import { box, cyl, paintGeo, sway, wind } from './city.ts';
-import { cross, house, railGeo, treeTexture, type Inst } from './country.ts';
+import { box, cyl, paintGeo, wind } from './city.ts';
+import { cross, house, railGeo, tufts, type Inst } from './country.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { asphaltN, asphaltR, extend, grassTexture, roadTexture, type Slot } from './surface.ts';
+import { asphaltN, asphaltR, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Patch, type Slot } from './surface.ts';
+import { photo } from './tex.ts';
+import { bush, foliage, spruce, woods } from './trees.ts';
 
 // Карта «Серпантин»: дорога вырублена в склоне. Слева скала, справа обрыв к озеру.
 const CH = 40, ROWS = 14, WATER = -44; // длина куска, рядов вершин, уровень озера
@@ -15,17 +17,22 @@ const join = (g: THREE.BufferGeometry[]) => mergeGeometries(g)!;
 
 /** Скала с травой на пологих местах. Уклон приходит в uv.y, расстояние до дороги — в uv.x */
 const ROCK = `
-  float dr = abs(vMapUv.x), n1 = ns(vW.xz * .045), n2 = ns(vW.xz * .4), n3 = ns(vW.xz * 2.6), hz = vW.x * .75 + vW.z * .66;
-  vec3 gt = texture2D(map, vW.xz * .25).rgb; float det = clamp(dot(gt, vec3(.33)) / .062, .5, 1.7);
-  float tilt = vW.y + hz * .12, big = ns(vec2(hz * .13, tilt * .22)), mid = ns(vec2(hz * .55, tilt * .8) + big * 1.5), fine = ns(vec2(hz * 1.9, tilt * 2.7)), grit = ns(vec2(hz * 6.5, vW.y * 8.));
-  float led = fract(tilt * .21 + mid * .55), ledge = smoothstep(0., .22, led) * smoothstep(1.05, .2, led), crk = abs(ns(vec2(hz * .9 + mid * 2.2, tilt * .34)) - .5), cr = 1. - smoothstep(0., .035 + .05 * fine, crk) * (.45 + .55 * step(.35, big));
-  rk = big * 2.2 + mid * 1.1 + fine * .38 + grit * .09 + ledge * .55 - cr * .12;
-  vec3 rock = mix(vec3(.15, .145, .14), vec3(.33, .305, .27), mid * .55 + ns(vec2(tilt * .5, hz * .015)) * .45) * (.55 + .4 * fine + .35 * grit) * mix(.62, 1.1, ledge) * mix(1., .74, cr);
-  vec3 grass = mix(vec3(.075, .12, .035), vec3(.19, .18, .065), n1 * .6 + n3 * .2) * det * mix(.8, 1.15, n2);
-  steep = smoothstep(.72, 1.12, vMapUv.y + (n2 - .5) * .6 + (n3 - .5) * .25); vec3 c = mix(grass, rock, steep);
+  float dr = abs(vMapUv.x), n1 = ns(vW.xz * .045), n2 = ns(vW.xz * .4), n3 = ns(vW.xz * 2.6); vec3 px = dFdx(vW), py = dFdy(vW), wn = inverseTransformDirection(normalize(vNormal), viewMatrix);
+  steep = smoothstep(.72, 1.12, vMapUv.y + (n2 - .5) * .6 + (n3 - .5) * .25);
+  vec3 c = turf(vW.xz, clamp(n1 * .7 + n2 * .3, 0., 1.)) * mix(.8, 1.15, n2);
+  if (steep > 0.) { // скала считается только там, где её видно
+    float hz = vW.x * .75 + vW.z * .66, tilt = vW.y + hz * .12, big = ns(vec2(hz * .13, tilt * .22)), mid = ns(vec2(hz * .55, tilt * .8) + big * 1.5), fine = ns(vec2(hz * 1.9, tilt * 2.7)), grit = ns(vec2(hz * 6.5, vW.y * 8.));
+    float led = fract(tilt * .21 + mid * .55), ledge = smoothstep(0., .22, led) * smoothstep(1., .2, led), crk = abs(ns(vec2(hz * .9 + mid * 2.2, tilt * .34)) - .5), cw = .035 + .05 * fine, cf = max(cw, length(abs(px) + abs(py)) * 2.6), cr = (1. - smoothstep(0., cf, crk)) * (.45 + .55 * smoothstep(.25, .5, big)) * cw / cf;
+    rk = big * 2.2 + mid * 1.1 + fine * .3 + grit * .05 + ledge * .55 - cr * .12;
+    vec3 rock = mix(vec3(.15, .145, .14), vec3(.33, .305, .27), mid * .55 + ns(vec2(tilt * .5, hz * .015)) * .45) * 2.1 * mix(vec3(1.), stone(vW, wn, px, py) / .145, .85) * (.62 + .3 * fine) * mix(.62, 1.1, ledge) * mix(1., .74, cr) * .62;
+    c = mix(c, rock, steep);
+  }
   c = mix(c, vec3(.3, .275, .225) * (.7 + .5 * n3), smoothstep(${(WATER + 2.4).toFixed(1)}, ${(WATER + 0.8).toFixed(1)}, vW.y + n2));
-  c = mix(vec3(.25, .235, .21) * (.62 + .7 * n3), c, smoothstep(8.7, 10.2, dr + (n2 - .5) * 1.4)); diffuseColor.rgb = c;`;
-const BUMP = `{ vec3 vp = -vViewPosition, sx = dFdx(vp), sy = dFdy(vp), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(rk) * r1 + dFdy(rk) * r2); normal = normalize(abs(dt) * normal - .55 * steep * smoothstep(110., 25., length(vp)) * gr); }`;
+  c = mix(texture2D(tDirt, vW.xz * .43).rgb * vec3(.6, .84, 1.24) * (.62 + .55 * n3), c, smoothstep(8.7, 10.2, dr + (n2 - .5) * 1.4)); diffuseColor.rgb = c;`;
+/** Камень с трёх сторон: фотография ложится без растяжек на любой склон. Сторону с малым весом не читаем; px, py — шаг точки мира на пиксель */
+export const STONE: Patch = [['common', `vec3 stone(vec3 p, vec3 n, vec3 px, vec3 py){ vec3 w = max(pow(abs(n), vec3(4.)) - .04, 0.), c = vec3(0.); w /= w.x + w.y + w.z; p *= .13; px *= .13; py *= .13;
+  if (w.x > 0.) c += textureGrad(tRock, p.zy, px.zy, py.zy).rgb * w.x; if (w.y > 0.) c += textureGrad(tRock, p.xz, px.xz, py.xz).rgb * w.y; if (w.z > 0.) c += textureGrad(tRock, p.xy, px.xy, py.xy).rgb * w.z; return c; }`]];
+const BUMP = `{ vec3 vp = -vViewPosition, sx = dFdx(vp), sy = dFdy(vp), r1 = cross(sy, normal), r2 = cross(normal, sx); float dt = dot(sx, r1); vec3 gr = sign(dt) * (dFdx(rk) * r1 + dFdy(rk) * r2); gr *= min(1., 1.6 * abs(dt) / (length(gr) + 1e-9)); normal = normalize(max(abs(dt), 1e-9) * normal - .55 * max(steep * 1.05 - .05, 0.) * smoothstep(110., 25., length(vp)) * gr); }`;
 
 /** Пролёт галереи: крыша, стена к скале, колонна к озеру. Длина 1, тянется вдоль дороги; +x — влево */
 function gallery() {
@@ -37,7 +44,7 @@ const portal = () => join([box(22.6, 1.9, 1.1, 1.2, 6.75, 0, 0x8d8679), box(1.5,
 /** Низкая каменная стенка у скалы: блоки со швами, верх светлее */
 const parapet = () => { const r = makeRng(5), out: THREE.BufferGeometry[] = [box(0.42, 0.13, 1.02, 0, 0.77, 0.5, 0xaaa396)]; for (let y = 0; y < 3; y++) for (let i = 0; i < 4; i++) { const v = 0.8 + r() * 0.35; out.push(paintGeo(new THREE.BoxGeometry(0.34 + r() * 0.05, 0.225, 0.238).translate(0, 0.12 + y * 0.24, (i + 0.5) / 4 + (y % 2 ? 0.05 : -0.02)), new THREE.Color(0x857d70).multiplyScalar(v).getHex())); } return join(out); };
 function boulder(seed: number) {
-  const r = makeRng(seed), g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, m = new Map<string, number>();
+  const r = makeRng(seed), raw = new THREE.IcosahedronGeometry(1, 3); raw.deleteAttribute('uv'); raw.deleteAttribute('normal'); const g = mergeVertices(raw), p = g.attributes.position, m = new Map<string, number>();
   for (let i = 0; i < p.count; i++) { const k = `${p.getX(i).toFixed(2)},${p.getY(i).toFixed(2)},${p.getZ(i).toFixed(2)}`; if (!m.has(k)) m.set(k, 0.78 + r() * 0.34); const q = m.get(k)!; p.setXYZ(i, p.getX(i) * q * 1.15, p.getY(i) * q * 0.8, p.getZ(i) * q); }
   g.computeVertexNormals(); return paintGeo(g, 0x8a8175, 0.1);
 }
@@ -51,27 +58,28 @@ export class Mountain {
   private roads: THREE.Material[]; private land: THREE.Material; private water: THREE.Mesh; private seed = 1; private road!: Road; private f = { x: 0, z: 0, h: 0, k: 0 }; private w = { x: 0, z: 0, m: 0 };
   private P = new Float32Array((ROWS + 2) * PROF.length * 2 * 3); private md = new Float32Array((ROWS + 2) * PROF.length * 2);
 
-  constructor(group: THREE.Group, n: number, tree: { crown: THREE.BufferGeometry; leaf: THREE.Material }, shared: Inst[], haze: THREE.Color) {
-    this.land = extend(new THREE.MeshLambertMaterial({ map: grassTexture() }), 'cliff', [['common', 'float rk = 0., steep = 0.;'], ['map_fragment', ROCK], ['normal_fragment_maps', BUMP]]);
-    const map = roadTexture(true), std = extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']]);
+  constructor(group: THREE.Group, n: number, shared: Inst[]) {
+    const tRock = photo('rock', '#6b6a62'); this.land = extend(new THREE.MeshLambertMaterial({ map: grassMap() }), 'cliff', [['common', 'float rk = 0., steep = 0.;'], ...TURF, ...STONE, ['map_fragment', ROCK], ['normal_fragment_maps', BUMP]], { ...turfTex(), tRock });
+    const map = roadTexture(true), std = extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']]);
     this.roads = [new THREE.MeshLambertMaterial({ map }), std, std];
     for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [std, this.land]); m.frustumCulled = false; m.receiveShadow = true; group.add(m); this.chunks.push({ mesh: m, idx: -999 }); }
     // Озеро: рябь бежит, у берега светлее, вдали сливается с дымкой
     const wm = extend(new THREE.MeshStandardMaterial({ color: 0x17525f, roughness: 0.2, metalness: 0, envMapIntensity: 0.55, fog: false }), 'lake', [['map_fragment', 'diffuseColor.rgb *= mix(.7, 1.5, ns(vW.xz * .012));'],
       ['normal_fragment_maps', `{ vec2 q = vW.xz * .32 + uT * vec2(.5, .3), z = vW.xz * .11 - uT * vec2(.12, .2); float far = smoothstep(420., 60., length(vViewPosition)); vec2 g = vec2(ns(q) - .5 + ns(z) - .5, ns(q.yx + 9.) - .5 + ns(z.yx + 5.) - .5) * .13 * far; normal = normalize((viewMatrix * vec4(g.x, 1., g.y, 0.)).xyz); }`],
       ['opaque_fragment', `float fr = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 4.), far2 = length(vViewPosition); // дымка над водой реже, чем над берегом: иначе озеро белое
-        vec3 wc = mix(mix(vec3(.012, .1, .125), vec3(.02, .16, .17), ns(vW.xz * .012)), vec3(.2, .36, .5), fr * .85) + gl_FragColor.rgb * .16; gl_FragColor.rgb = mix(wc, uHaze, smoothstep(260., 740., far2) * .96);`]]);
-    const base = wm.onBeforeCompile; wm.onBeforeCompile = (s, r) => { base.call(wm, s, r); s.uniforms.uT = wind; s.uniforms.uHaze = { value: haze }; s.fragmentShader = 'uniform float uT; uniform vec3 uHaze;\n' + s.fragmentShader; };
+        vec3 wc = mix(mix(vec3(.012, .1, .125), vec3(.02, .16, .17), ns(vW.xz * .012)), vec3(.2, .36, .5), fr * .85) + gl_FragColor.rgb * .16; gl_FragColor.rgb = mix(wc, textureLod(airCube, vW - cameraPosition, 0.).rgb, smoothstep(220., 700., far2)); // край озера сливается с нарисованным на небе`]]);
+    const base = wm.onBeforeCompile; wm.onBeforeCompile = (s, r) => { base.call(wm, s, r); s.uniforms.uT = wind; s.fragmentShader = 'uniform float uT; uniform samplerCube airCube;\n' + s.fragmentShader; };
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500).rotateX(-Math.PI / 2), wm); this.water.position.y = WATER; this.water.frustumCulled = false; group.add(this.water); this.extra.push(this.water);
 
-    const vc = new THREE.MeshLambertMaterial({ vertexColors: true }), dbl = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const vc = grimy(), dbl = grimy({ side: THREE.DoubleSide });
     const add = (kind: string, g: THREE.BufferGeometry, m: THREE.Material, count: number, shadow = true, tint = false) => { const im = new THREE.InstancedMesh(g, m, count); im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = true; if (tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); group.add(im); this.inst.push({ kind, mesh: im }); };
-    const wood = sway(new THREE.MeshLambertMaterial({ map: treeTexture(), alphaTest: 0.36, side: THREE.DoubleSide }), 'transformed.x += sin(uT*.9 + ph)*.02*position.y;');
-    add('pine', cross(5.2, 9.5, 4, 0.5, 1), wood, 260, true, true); add('fir', cross(5, 9.5, 2, 0.5, 1), wood, 1500, false, true); add('leafy', cross(7.5, 7.5, 2, 0, 0.5), wood, 300, false, true);
-    add('bush', tree.crown.clone().translate(0, -2.9, 0).scale(0.55, 0.42, 0.55), tree.leaf, 120, true, true);
+    const W = woods(), fir = spruce(7), stones = extend(new THREE.MeshLambertMaterial({ vertexColors: true }), 'stones', [...STONE, ['color_fragment', 'diffuseColor.rgb *= stone(vW * 1.7, inverseTransformDirection(normalize(vNormal), viewMatrix), dFdx(vW) * 1.7, dFdy(vW) * 1.7) / .16;']], { tRock });
+    add('pine', fir.trunk, W.bark, 260); add('pine', fir.crown, W.leaf, 260, true, true); add('fir', cross(5, 10, 2, 0.5, 0.75), W.firs, 1500, false, true); add('leafy', cross(8.4, 8.4, 2, 0, 0.25, 0.5, 1), W.far, 300, false, true);
+    add('tuft', tufts(9), foliage({ map: photo('tuft', '#808080'), alphaTest: 0.35 }, 'transformed.xz += vec2(sin(uT*1.7 + ph + position.x*.5), cos(uT*1.3 + ph + position.z*.6))*.07*position.y;', '', 1), 400, false, true);
+    add('bush', bush(4, 1, 1.35, 1.5), W.leaf, 120, true, true);
     // Отбойник и стенка тянутся от отметки до отметки, поэтому в дуге без щелей
     add('rail', railGeo().rotateY(Math.PI).translate(0, 0, 2).scale(1, 1, 0.25), vc, n * 10); add('wall', parapet(), vc, n * 10);
-    add('gal', gallery(), dbl, 70); add('port', portal(), vc, 10); add('rock0', boulder(3), vc, 160, true, true); add('rock1', boulder(8), vc, 160, true, true);
+    add('gal', gallery(), dbl, 70); add('port', portal(), vc, 10); add('rock0', boulder(3), stones, 160, true, true); add('rock1', boulder(8), stones, 160, true, true);
     add('house0', house(0xe6dfcf, 0x9a4a34, false), vc, 40, false, true); add('house1', house(0x8c6342, 0x4d565c, true), vc, 40, false, true); add('boat', boat(), vc, 30, false);
     this.inst.push(...shared);
   }
@@ -124,6 +132,7 @@ export class Mountain {
     if (roof && !this.roof(idx - 1)) flat('port', 0, 0, { ry: Math.PI }); if (roof && !this.roof(idx + 1)) flat('port', 40, 0, { ry: Math.PI });
     const gentle = (_: number, s: number) => s < 1.15, soft = (_: number, s: number) => s < 0.7;
     if (!roof) { for (let i = 0; i < 5; i++) if (r() < 0.6) put('rock' + (i & 1), r() * 40, -(10.6 + r() * 1.6), 0.3 + r() * 0.6, 0xffffff, 0); for (let i = 0; i < 4; i++) put('bush', r() * 40, 10 + r() * 4, 0.45 + r() * 0.5, green(), 0.1); }
+    if (!roof) for (let i = 0; i < 26; i++) put('tuft', r() * 40, i & 1 ? 9.6 + r() * r() * 7 : -(10.4 + r() * r() * 9), 0.7 + r() * 0.6, green(), 0.05, gentle, { near: true });
     for (let i = 0; i < 5; i++) put('bush', r() * 40, -(14 + r() * 16), 0.6 + r() * 0.8, green(), 0.2, gentle);
     for (let i = 0; i < 9; i++) put('pine', r() * 40, -(17 + r() * 26), 0.8 + r() * 0.8, green(), 0.5, gentle); for (let i = 0; i < 6; i++) put('pine', r() * 40, 14 + r() * 26, 0.7 + r() * 0.6, green(), 0.5, gentle);
     for (let i = 0; i < 42; i++) put('fir', r() * 40, -(38 + r() * r() * 170), 0.9 + r() * 0.9, green(), 0.7, (_, s) => s < 1.4); for (let i = 0; i < 48; i++) put('fir', r() * 40, 32 + r() * 160, 0.8 + r() * 0.8, green(), 0.6, (_, s) => s < 1.3); for (let i = 0; i < 14; i++) put('leafy', r() * 40, 60 + r() * 130, 0.8 + r() * 0.8, green(), 0.4, soft);

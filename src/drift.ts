@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { box, cyl, paintGeo, sway } from './city.ts';
+import { box, cyl, paintGeo } from './city.ts';
 import { Circuit, GRID, HALF, START } from './circuit.ts';
-import { cross, treeTexture, type Inst } from './country.ts';
+import { cross, type Inst } from './country.ts';
 import { clamp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { asphaltN, asphaltR, canvas, extend, grassTexture, noise, type Patch, type Slot } from './surface.ts';
+import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, noise, TURF, turfTex, type Patch, type Slot } from './surface.ts';
+import { woods, type Tree } from './trees.ts';
 
 // Карта «Дрифт-трасса»: замкнутый круг виден целиком, поэтому строится один раз и не подгружается кусками.
 const WALL = HALF + 1.05, KERB = HALF + 0.85, STEP = 1.5; // отбойник, край бордюра, шаг сетки вдоль трассы
@@ -20,9 +21,9 @@ const RUBBER: Patch = [['map_fragment', `float d = vMapUv.x * 14., s = vMapUv.y 
   float e = abs(d), wear = .72 + .28 * smoothstep(.25, .5, ns(vW.xz * 3.1)), aw = max(fwidth(e), .01), ln = smoothstep(${(HALF - 0.62).toFixed(2)} - aw, ${(HALF - 0.62).toFixed(2)} + aw, e) * smoothstep(${(HALF - 0.2).toFixed(2)} + aw, ${(HALF - 0.2).toFixed(2)} - aw, e);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .62, .6), ln * wear);`]];
 /** Земля: песок у трассы переходит в траву, граница рваная */
-const GROUND: Patch = [['map_fragment', `float n1 = ns(vW.xz * .07), n2 = ns(vW.xz * .45), n3 = ns(vW.xz * 2.7), sand = texture2D(uSand, clamp(vec2(vW.x - uBox.x, uBox.y - vW.z) / ${SIZE.toFixed(1)}, 0., 1.)).r;
-  float det = clamp(dot(diffuseColor.rgb, vec3(.33)) / .062, .55, 1.6); vec3 gr = mix(vec3(.055, .12, .03), vec3(.13, .17, .05), n1 * .6 + n3 * .3) * det * mix(.8, 1.15, n2);
-  vec3 sd = mix(vec3(.2, .175, .14), vec3(.33, .295, .24), n2 * .5 + n1 * .3) * (.78 + .4 * n3); diffuseColor.rgb = mix(gr, sd, smoothstep(.36, .64, sand + (n2 - .5) * .35 + (n3 - .5) * .22));`]];
+const GROUND: Patch = [...TURF, ['map_fragment', `float n1 = ns(vW.xz * .07), n2 = ns(vW.xz * .45), n3 = ns(vW.xz * 2.7), sand = texture2D(uSand, clamp(vec2(vW.x - uBox.x, uBox.y - vW.z) / ${SIZE.toFixed(1)}, 0., 1.)).r;
+  vec3 gr = turf(vW.xz, clamp(n1 * .6 + n2 * .2 - .05, 0., 1.)) * mix(.85, 1.15, n2);
+  vec3 sd = texture2D(tDirt, vW.xz * .33).rgb * vec3(.78, .9, 1.) * mix(.75, 1.15, n2 * .5 + n1 * .5) * (.8 + .35 * n3); diffuseColor.rgb = mix(gr, sd, smoothstep(.36, .64, sand + (n2 - .5) * .35 + (n3 - .5) * .22));`]];
 
 function asphalt() {
   const r = makeRng(5); return canvas(512, 512, (c) => { c.fillStyle = '#4a4a4b'; c.fillRect(0, 0, 512, 512); for (let i = 0; i < 26000; i++) { const v = 40 + r() * 105; c.fillStyle = `rgba(${v},${v},${v * 0.98},${0.15 + r() * 0.3})`; c.fillRect(r() * 512, r() * 512, 1.5, 1.3); } noise(c, 512, 512, 1500, 0.08, r); });
@@ -35,7 +36,7 @@ export class Drift {
   private road = new Circuit(); private track: THREE.Mesh; private mats: THREE.Material[];
   private f = { x: 0, z: 0, h: 0, k: 0 };
 
-  constructor(group: THREE.Group, tree: { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; leaf: THREE.Material }) {
+  constructor(group: THREE.Group, tree: Tree) {
     const add = <T extends THREE.Mesh>(m: T, cast = true, receive = true) => { m.castShadow = cast; m.receiveShadow = receive; group.add(m); this.extra.push(m); return m; };
     const road = this.road, n = Math.round(road.lap / STEP), at = (s: number, d: number) => { const f = road.at(s, this.f); return [f.x + Math.cos(f.h) * d, f.z + Math.sin(f.h) * d] as const; };
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < n; i++) { const [x, z] = at(i * STEP, 0); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
@@ -57,13 +58,13 @@ export class Drift {
       c.fillStyle = '#000'; c.fillRect(0, 0, 1024, 1024); c.lineJoin = 'round'; const k = 1024 / SIZE;
       for (let w = 0; w < 9; w++) { c.strokeStyle = `rgba(255,255,255,${0.12 + w * 0.05})`; c.lineWidth = (HALF + 10.5 - w * 1.15) * 2 * k; c.beginPath(); for (let i = 0; i < n; i++) { const [x, z] = at((i / n) * road.lap, 0); c[i ? 'lineTo' : 'moveTo']((x - ox) * k, (z - oz) * k); } c.closePath(); c.stroke(); }
     }, false); sand.colorSpace = THREE.NoColorSpace;
-    const land = extend(new THREE.MeshLambertMaterial({ map: grassTexture(), polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }), 'infield', GROUND), base = land.onBeforeCompile;
+    const land = extend(new THREE.MeshLambertMaterial({ map: grassMap(), polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 }), 'infield', GROUND, turfTex()), base = land.onBeforeCompile;
     land.onBeforeCompile = (s, r) => { base.call(land, s, r); s.uniforms.uSand = { value: sand }; s.uniforms.uBox = { value: new THREE.Vector2(ox, oz + SIZE) }; s.fragmentShader = 'uniform sampler2D uSand; uniform vec2 uBox;\n' + s.fragmentShader; };
     const plane = new THREE.PlaneGeometry(1100, 1100).rotateX(-Math.PI / 2), pu = plane.attributes.uv; for (let i = 0; i < pu.count; i++) pu.setXY(i, pu.getX(i) * 330, pu.getY(i) * 330);
     const floor = add(new THREE.Mesh(plane, land), false); floor.position.set(cx, -0.07, cz);
 
     // Бордюры на внутренней стороне поворотов и отбойник по обоим краям
-    const vc = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), RED = new THREE.Color(0xc4231d), WHITE = new THREE.Color(0xe6e4de), GREY = new THREE.Color(0xa9aaa8), bend = (s: number) => road.at(s, this.f).k;
+    const vc = grimy({ side: THREE.DoubleSide }), RED = new THREE.Color(0xc4231d), WHITE = new THREE.Color(0xe6e4de), GREY = new THREE.Color(0xa9aaa8), bend = (s: number) => road.at(s, this.f).k;
     const strip = (prof: [number, number][], side: number, from: number, to: number, step: number, tint: (i: number, s: number) => THREE.Color) => {
       const p: number[] = [], c: number[] = [], m = Math.max(1, Math.round((to - from) / step)), h = (to - from) / m;
       for (let i = 0; i < m; i++) { const s = from + i * h, t = tint(i, s); for (let j = 0; j < prof.length - 1; j++) { const v = [[s, j], [s + h, j], [s, j + 1], [s + h, j + 1]].map(([q, w]) => { const [x, z] = at(q, side * prof[w][0]); return [x, prof[w][1], z]; }); for (const w of side > 0 ? [0, 2, 1, 1, 2, 3] : [0, 1, 2, 1, 3, 2]) { p.push(...v[w]); c.push(t.r, t.g, t.b); } } }
@@ -94,7 +95,7 @@ export class Drift {
     };
     { const [x, z] = at(38, -WALL - 6); stand(x, z, 34); const [a, b] = at(120, -WALL - 6); void b; stand(a, sz - 26, 24); }
     for (const [s, d] of [[20, -WALL - 14], [150, -WALL - 5], [road.lap * 0.44, 0], [road.lap * 0.6, 0], [road.lap * 0.8, -WALL - 5], [road.lap * 0.93, -WALL - 5]]) { let q = d; if (!q) q = bend(s) > 0 ? -WALL - 6 : WALL + 6; const [x, z] = at(s, q); if (road.near(x, z) < WALL + 2) continue; props.push(cyl(0.14, 0.24, 15, x, 7.5, z, 0x7d838a, 7), box(3.4, 1.3, 0.35, x, 15.2, z, 0x4b5056)); for (let i = 0; i < 6; i++) props.push(box(0.8, 0.45, 0.1, x - 1.1 + (i % 3) * 1.1, 14.9 + Math.floor(i / 3) * 0.6, z + 0.2, 0xf6f2e0)); }
-    add(new THREE.Mesh(join(props), new THREE.MeshLambertMaterial({ vertexColors: true })));
+    add(new THREE.Mesh(join(props), grimy()));
 
     const im = (geo: THREE.BufferGeometry, mat: THREE.Material, items: number[][], cast = true, lit = 1) => { // x, z, размер, поворот, цвет, y
       const m = new THREE.InstancedMesh(geo, mat, items.length), M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(); items.forEach(([x, z, sc, ry, tint, y = 0], i) => { m.setMatrixAt(i, M4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, ry), new THREE.Vector3(sc, sc, sc))); m.setColorAt(i, c.set(tint).multiplyScalar(lit)); });
@@ -102,7 +103,8 @@ export class Drift {
     };
     // Стопки шин за отбойником снаружи поворотов: туда чаще всего и прилетают
     const tyres: number[][] = [], tr = makeRng(8); for (let s = 0; s < road.lap; s += 1.05) { const k = bend(s); if (Math.abs(k) < 0.03) continue; const [x, z] = at(s, -Math.sign(k) * (WALL + 0.85)); if (road.near(x, z) > WALL + 0.6) tyres.push([x, z, 1, tr() * 6, Math.floor(s / 4) % 3 ? 0xffffff : 0xff6a5c]); }
-    const tyre = join([0, 1, 2].map((i) => join([cyl(0.36, 0.36, 0.17, 0, 0.12 + i * 0.27, 0, i === 1 ? 0xd8d6d0 : 0x26272a, 10), cyl(0.31, 0.31, 0.27, 0, 0.13 + i * 0.27, 0, 0x1b1c1e, 10)]))); im(tyre, new THREE.MeshLambertMaterial({ vertexColors: true }), tyres);
+    const tube = (p: number[][], y: number, c: number) => paintGeo(new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 12).rotateY(y * 3).translate((y > 0.2 ? 0.03 : 0) - (y > 0.5 ? 0.03 : 0), y, 0), c), wall = [[0.335, 0], [0.366, 0.06], [0.366, 0.2], [0.335, 0.26]]; // скруглённые боковины, сверху видна дырка
+    const tyre = join([tube(wall, 0, 0x232427), tube(wall, 0.262, 0xcfccc4), tube([...wall, [0.23, 0.265], [0.21, 0.2]], 0.524, 0x232427)]); im(tyre, grimy({ side: THREE.DoubleSide }), tyres);
 
     // Кусты и деревья. На островках — круглые, зелёные и жёлтые, как на макете; координаты в долях круга и метрах от оси
     const G = 0xffffff, Y = 0xffd06a, r = makeRng(17), bushes: number[][] = [], firs: number[][] = [], leafy: number[][] = [], room = (x: number, z: number) => road.near(x, z) - WALL;
@@ -110,9 +112,8 @@ export class Drift {
     for (const [px, py, sc, tint] of [[195, 624, 0.95, G], [252, 609, 1, G], [312, 604, 1, G], [370, 607, 1, G], [424, 634, 0.95, G], [628, 640, 1.05, Y], [832, 634, 1.9, G], [288, 794, 1.9, Y], [916, 985, 2.2, G], [352, 846, 0.9, G]]) { const [x, z] = pic(px, py); if (room(x, z) > 1.2) bushes.push([x, z, sc, r() * 6, tint, -1.9 * sc]); }
     for (let i = 0, t = 0; i < 46 && t < 3000; t++) { const x = cx + (r() - 0.5) * 230, z = cz + (r() - 0.5) * 330, q = room(x, z); if (q < 4 || q > 30 || (x < 0 && z > -140 && z < 40) || bushes.some((b) => Math.hypot(b[0] - x, b[1] - z) < 6)) continue; i++; bushes.push([x, z, 0.8 + r() * 0.75, r() * 6, r() < 0.3 ? Y : G, r() < 0.5 ? -1.6 : 0]); }
     for (let i = 0, t = 0; i < 620 && t < 9000; t++) { const a = r() * 6.283, q = 1 + r() * r() * 1.3, x = cx + Math.cos(a) * 130 * q, z = cz + Math.sin(a) * 180 * q, e = room(x, z); if (e < 22 || (x < -10 && x > -40 && z > -140 && z < 40)) continue; i++; (r() < 0.55 ? firs : leafy).push([x, z, 0.9 + r() * 0.8, r() * 6, new THREE.Color().setHSL(0.18 + r() * 0.1, 0.2, 0.72 + r() * 0.25).getHex()]); }
-    const wood = sway(new THREE.MeshLambertMaterial({ map: treeTexture(), alphaTest: 0.36, side: THREE.DoubleSide }), 'transformed.x += sin(uT*.9 + ph)*.02*position.y;');
-    im(cross(5.4, 11, 3, 0.5, 1), wood, firs, false); im(cross(8.5, 8.5, 3, 0, 0.5), wood, leafy, false);
-    im(tree.trunk, new THREE.MeshLambertMaterial({ vertexColors: true }), bushes.map((b) => [...b.slice(0, 4), 0xffffff, b[5]])); im(tree.crown, tree.leaf, bushes, true, 2.1); // кроны стоят на открытом солнце
+    const wd = woods(); im(cross(5.5, 11, 3, 0.5, 0.75), wd.firs, firs, false); im(cross(9.4, 9.4, 3, 0, 0.25, 0.5, 1), wd.far, leafy, false);
+    im(tree.trunk, wd.bark, bushes.map((b) => [...b.slice(0, 4), 0xffffff, b[5]])); im(tree.crown, wd.leaf, bushes, true, 1.15);
   }
   set(_seed: number) { /* трасса всегда одна и та же */ }
   quality(q: number) { this.track.material = this.mats[q]; }

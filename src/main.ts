@@ -10,6 +10,8 @@ import type { Frame, Road } from './road.ts';
 import { makeRoad } from './circuit.ts';
 import { Sim, type Input, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
+import { photosReady, skyReady } from './tex.ts';
+import { airCube } from './air.ts';
 import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
 import { shine } from './lamps.ts';
@@ -210,7 +212,7 @@ const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality === 0 ? 255 :
 const skies: ReturnType<typeof makeSky>[] = [];
 /** Город или загород: своё небо, отражения и окружение */
 function applyMap() {
-  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = sky.background; scene.environment = save.quality ? env : null;
+  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = airCube.value = sky.background; scene.environment = save.quality ? env : null;
   world.setMap(m); world.setRoad((garageRoad = makeRoad(makeRng(4), m)), 4); fogFar();
 }
 function applyQuality() {
@@ -437,7 +439,7 @@ function tick(now: number, draw: boolean) {
 }
 
 async function boot() {
-  const [raw, lang] = await Promise.all([sdk.load(), sdk.language()]);
+  const [raw, lang] = await Promise.all([sdk.load(), sdk.language(), skyReady()]);
   save = parse(raw); if (!inYT && giveGift(save)) store(save); // на YouTube экономика обычная
   if (save.autoQ && save.quality < 2) save.quality++; // сниженное автоматически качество каждый запуск пробует подняться на ступень
   ui.layout(!fine.matches, !!save.pad); setLang(lang); document.title = lang.startsWith('ru') ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
@@ -451,7 +453,7 @@ async function boot() {
   sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
   // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне
-  await Promise.all([setCar(save.car), traffic.load(['sedan', 'minivan', 'pickup'])]);
+  await Promise.all([setCar(save.car), traffic.load(['sedan', 'minivan', 'pickup']), photosReady()]);
   startRun(); applyQuality(); drawRun(0.016, false); renderer.compile(scene, camera); last = performance.now(); requestAnimationFrame(frame); sdk.ready();
   void traffic.load(['hatchback', 'wagon', 'suv']).then(() => Promise.all(CARS.map((c) => loadModel(c.id)))).catch(() => sdk.warn());
 }

@@ -4,7 +4,9 @@ import { ROAD_HALF } from './config.ts';
 import { box, cyl, paintGeo, sway } from './city.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { asphaltN, asphaltR, canvas, extend, grassTexture, roadTexture, type Slot } from './surface.ts';
+import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Slot } from './surface.ts';
+import { photo } from './tex.ts';
+import { broadleaf, bush, foliage, spruce, woods, type Tree } from './trees.ts';
 
 // Карта «За городом»: ровная трасса в отбойниках, вокруг поля, лес, деревни и холмы.
 const CH = 40, ROWS = 11, FAR = 95; // длина куска, рядов вершин, где кончается ближнее поле (поле вдоль дороги — 80 м)
@@ -20,21 +22,6 @@ const GROUND: Record<Type, [number, number, number, number]> = {
 };
 
 /* ---------- текстуры ---------- */
-/** Два дерева для дали: слева лиственное, справа ель */
-export function treeTexture() {
-  const r = makeRng(41);
-  return canvas(1024, 512, (c) => {
-    c.fillStyle = '#3d3226'; c.fillRect(247, 360, 18, 152); c.fillRect(761, 430, 14, 82);
-    for (let i = 0; i < 2600; i++) { // крона из мазков: снизу темнее, сверху и слева светлее
-      const [bx, by, br] = [[256, 190, 150], [160, 260, 105], [350, 255, 110], [225, 110, 95], [300, 320, 90]][i % 5], a = r() * 6.283, q = Math.sqrt(r()) * br, x = bx + Math.cos(a) * q, y = by + Math.sin(a) * q * 0.92, l = 11 + (1 - y / 440) * 17 + (Math.cos(a) < 0 ? 3 : 0) + r() * 8;
-      c.fillStyle = `hsl(${76 + r() * 26},${30 + r() * 16}%,${l}%)`; c.beginPath(); c.ellipse(x, y, 5 + r() * 9, 3 + r() * 5, r() * 3, 0, 7); c.fill();
-    }
-    for (let i = 0; i < 46; i++) { // еловые лапы ярусами
-      const t = i / 45, y = 18 + t * 440, w = 10 + t * 150 * (0.86 + 0.14 * Math.sin(i * 2.4));
-      for (let k = 0; k < 34; k++) { const e = (r() * 2 - 1) * w, l = 8 + (1 - t) * 6 + r() * 11 + (e < 0 ? 3 : 0); c.strokeStyle = `hsl(${104 + r() * 34},${24 + r() * 16}%,${l * 1.55}%)`; c.lineWidth = 2.4 + r() * 2.6; c.beginPath(); c.moveTo(768 + e * 0.6, y); c.lineTo(768 + e, y + 9 + Math.abs(e) * 0.2 + r() * 13); c.stroke(); }
-    }
-  }, false);
-}
 /** Полоса растений: стебли снизу вверх. Рисунок повторяется по горизонтали */
 function plants(seed: number, draw: (c: CanvasRenderingContext2D, x: number, r: () => number) => void, n: number) {
   const r = makeRng(seed); const t = canvas(512, 256, (c) => { c.lineCap = 'round'; for (let i = 0; i < n; i++) { const x = r() * 512, st = r.bind(null); c.save(); draw(c, x, st); c.restore(); } }); t.wrapT = THREE.ClampToEdgeWrapping; return t;
@@ -43,15 +30,19 @@ const stem = (c: CanvasRenderingContext2D, x: number, top: number, lean: number,
 const wheatT = () => plants(71, (c, x, r) => { const y = 30 + r() * 70, l = (r() - 0.5) * 34, k = 36 + r() * 22; stem(c, x, y, l, 2.2, `hsl(40,48%,${k}%)`); c.fillStyle = `hsl(${36 + r() * 8},${56 + r() * 12}%,${k + 8}%)`; c.translate(x + l, y); c.rotate(l * 0.02); c.beginPath(); c.ellipse(0, -10, 4.6, 19, 0, 0, 7); c.fill(); }, 420);
 const cornT = () => plants(72, (c, x, r) => { const y = 14 + r() * 50, k = 17 + r() * 13; stem(c, x, y, (r() - 0.5) * 10, 5, `hsl(82,36%,${k}%)`); for (let i = 0; i < 7; i++) { const q = lerp(y + 10, 235, i / 6), s = i % 2 ? 1 : -1; c.strokeStyle = `hsl(${84 + r() * 16},${38 + r() * 12}%,${k + r() * 9}%)`; c.lineWidth = 6; c.beginPath(); c.moveTo(x, q); c.quadraticCurveTo(x + s * 22, q - 30, x + s * (38 + r() * 14), q + 6); c.stroke(); } c.fillStyle = '#b79a55'; c.fillRect(x - 2, y - 14, 4, 18); }, 34);
 const sunT = () => plants(73, (c, x, r) => { const y = 38 + r() * 46, k = 20 + r() * 10; stem(c, x, y, 0, 4.5, `hsl(88,34%,${k}%)`); for (let i = 0; i < 5; i++) { c.fillStyle = `hsl(92,36%,${k + r() * 8}%)`; c.beginPath(); c.ellipse(x + (i % 2 ? 17 : -17), lerp(y + 45, 225, i / 4), 19, 9, i % 2 ? 0.4 : -0.4, 0, 7); c.fill(); } c.translate(x, y); c.fillStyle = '#e8a91a'; for (let i = 0; i < 14; i++) { c.rotate(0.449); c.beginPath(); c.ellipse(0, -18, 5, 11, 0, 0, 7); c.fill(); } c.fillStyle = '#3a2413'; c.beginPath(); c.arc(0, 0, 12, 0, 7); c.fill(); }, 30);
-const tuftT = () => plants(74, (c, _, r) => { const e = (r() + r() + r()) / 1.5 - 1, x = 256 + e * 190, y = 40 + Math.abs(e) * 170 + r() * 70; stem(c, x, y, e * 60 + (r() - 0.5) * 50, 2 + r() * 2, `hsl(${62 + r() * 34},${30 + r() * 20}%,${28 + r() * 24}%)`); if (r() < 0.07) { c.fillStyle = ['#e8e6da', '#d9b72e', '#7f74c4', '#c8402f'][Math.floor(r() * 4)]; c.beginPath(); c.arc(x, y, 6, 0, 7); c.fill(); } }, 230);
 
 /* ---------- предметы ---------- */
-interface Tree { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; leaf: THREE.Material }
 export interface Inst { kind: string; mesh: THREE.InstancedMesh }
 
 /** Плоскости крест-накрест; u0..u1 — кусок текстуры. Нормали вверх, чтобы карточки освещались одинаково */
-export function cross(w: number, h: number, n: number, u0 = 0, u1 = 1) {
-  const out = Array.from({ length: n }, (_, i) => { const g = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0).rotateY((i * Math.PI) / n), uv = g.attributes.uv, nor = g.attributes.normal; for (let k = 0; k < uv.count; k++) { uv.setX(k, lerp(u0, u1, uv.getX(k))); nor.setXYZ(k, g.attributes.position.getX(k) / w, 0.8, g.attributes.position.getZ(k) / w); } return g; });
+export function cross(w: number, h: number, n: number, u0 = 0, u1 = 1, v0 = 0, v1 = 1) {
+  const out = Array.from({ length: n }, (_, i) => { const g = new THREE.PlaneGeometry(w, h).translate(0, h / 2, 0).rotateY((i * Math.PI) / n), uv = g.attributes.uv, nor = g.attributes.normal; for (let k = 0; k < uv.count; k++) { uv.setXY(k, lerp(u0, u1, uv.getX(k)), lerp(v0, v1, uv.getY(k))); nor.setXYZ(k, g.attributes.position.getX(k) / w, 0.8, g.attributes.position.getZ(k) / w); } return g; });
+  return join(out);
+}
+/** Кочка: несколько пучков травы на пятачке 2,4 м, корни темнее кончиков */
+export function tufts(seed: number, n = 9) {
+  const r = makeRng(seed), out: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < n; i++) { const w = 0.7 + r() * 0.6, h = 0.34 + r() * 0.34, a = i * 2.4, k = Math.sqrt(i / n) * 1.2, g = new THREE.PlaneGeometry(w, h).translate(0, h / 2 - 0.02, 0).rotateY(r() * 6.3).translate(Math.cos(a) * k, 0, Math.sin(a) * k), c: number[] = [], y = r() * 0.5; for (let v = 0; v < 4; v++) { g.attributes.normal.setXYZ(v, 0, 1, 0); const t = g.attributes.uv.getY(v); c.push(lerp(0.24, lerp(0.6, 1.05, y), t), lerp(0.3, lerp(0.8, 0.98, y), t), lerp(0.09, lerp(0.3, 0.5, y), t)); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); out.push(g); }
   return join(out);
 }
 /** Клок поля 10 × 8 м: ряды поперёк и вдоль дороги */
@@ -116,30 +107,30 @@ export class Country {
   constructor(group: THREE.Group, n: number, tree: Tree, shared: Inst[]) {
     this.field = new THREE.DataTexture(this.cells, 64, 4); this.field.magFilter = this.field.minFilter = THREE.NearestFilter;
     // Земля: щебень у асфальта, трава, дальше поля с рядками. d — поперёк дороги, s — вдоль
-    const land = extend(new THREE.MeshLambertMaterial({ map: grassTexture() }), 'land', [['map_fragment', `
+    const land = extend(new THREE.MeshLambertMaterial({ map: grassMap() }), 'land', [...TURF, ['map_fragment', `
       vec2 g = vMapUv * 4.; float n1 = ns(vW.xz * .05), n2 = ns(vW.xz * .4), n3 = ns(vW.xz * 2.6), d = g.x, a = abs(d) + (n2 - .5) * 1.6, sl = g.y + (n1 - .5) * 5.;
-      float det = clamp(dot(diffuseColor.rgb, vec3(.33)) / .062, .45, 1.8), fi = floor(sl / 80.), fs = sl - fi * 80., band = a < 95. ? 1. : 0.; if (d > 0.) band = 3. - band;
+      vec3 grass = turf(vW.xz, clamp(n1 * .75 + n2 * .25 - .1, 0., 1.)); float fi = floor(sl / 80.), fs = sl - fi * 80., band = a < 95. ? 1. : 0.; if (d > 0.) band = 3. - band;
       vec4 F = texture2D(uField, vec2((mod(fi, 64.) + .5) / 64., (band + .5) / 4.));
       float w = fwidth(d), st = mix(.5 + .5 * sin(d * 5.2), .5, smoothstep(.25, .7, w));
-      vec3 crop = F.rgb * mix(1., .55 + .9 * st, F.a), grass = mix(vec3(.085, .135, .032), vec3(.2, .19, .06), n1 * .6 + n3 * .15);
+      vec3 soil = texture2D(tDirt, vW.xz * .29).rgb, crop = F.rgb * mix(1., .55 + .9 * st, F.a) * mix(lum, dot(soil, vec3(1.4)), .6) * mix(.78, 1.18, n2);
       float inF = smoothstep(14.5, 16., a) * smoothstep(.8, 2., min(fs, 80. - fs)) * smoothstep(1., 2.6, abs(a - 95.));
-      vec3 c = mix(grass, crop, inF) * det * mix(.78, 1.18, n2);
-      c = mix(vec3(.27, .245, .21) * (.62 + .7 * n3), c, smoothstep(8.1, 9.3, a)); diffuseColor.rgb = c;`]]);
+      vec3 c = mix(grass, crop, inF * step(.001, F.a) + inF * .55 * (1. - step(.001, F.a)));
+      c = mix(texture2D(tDirt, vW.xz * .43).rgb * vec3(.64, .9, 1.32) * (.62 + .55 * n3), c, smoothstep(8.1, 9.5, a)); diffuseColor.rgb = c;`]], turfTex());
     const base = land.onBeforeCompile; land.onBeforeCompile = (s, r) => { base.call(land, s, r); s.uniforms.uField = { value: this.field }; s.fragmentShader = 'uniform sampler2D uField;\n' + s.fragmentShader; }; this.land = land;
-    const map = roadTexture(true), std = extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']]);
+    const map = roadTexture(true), std = extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']]);
     this.roads = [new THREE.MeshLambertMaterial({ map }), std, std];
     for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [this.roads[2], land]); m.frustumCulled = false; m.receiveShadow = true; group.add(m); this.chunks.push({ mesh: m, idx: -999 }); }
 
-    const vc = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const vc = grimy();
     const add = (kind: string, g: THREE.BufferGeometry, m: THREE.Material, count: number, shadow = true, tint = false) => { const im = new THREE.InstancedMesh(g, m, count); im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = true; if (tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); group.add(im); this.inst.push({ kind, mesh: im }); };
-    const card = (t: THREE.Texture, code: string, vertexColors = false, alphaTest = 0.36) => sway(new THREE.MeshLambertMaterial({ map: t, alphaTest, side: THREE.DoubleSide, vertexColors }), code);
-    const birch = tree.trunk.clone(), bc = birch.attributes.color.clone(); for (let i = 0; i < bc.count; i++) { const k = Math.sin(birch.attributes.position.getY(i) * 23) > 0.55 ? 0.12 : 0.72; bc.setXYZ(i, k, k, k * 0.95); } birch.setAttribute('color', bc);
-    add('tree', tree.trunk, vc, 90); add('tree', tree.crown, tree.leaf, 90, true, true); add('birch', birch, vc, 70); add('birch', tree.crown.clone().scale(0.78, 1.12, 0.78), tree.leaf, 70, true, true);
-    const tt = treeTexture(), wood = card(tt, 'transformed.x += sin(uT*.9 + ph)*.02*position.y;'); add('pine', cross(5.2, 9.5, 4, 0.5, 1), wood, 200, true, true); add('far0', cross(7.5, 7.5, 2, 0, 0.5), wood, 900, false, true); add('far1', cross(5, 9.5, 2, 0.5, 1), wood, 900, false, true);
+    const card = (t: THREE.Texture, code: string, vertexColors = false, alphaTest = 0.36) => foliage({ map: t, alphaTest, vertexColors }, code);
+    const W = woods(), birch = broadleaf(5, 2, true), fir = spruce(7);
+    add('tree', tree.trunk, W.bark, 90); add('tree', tree.crown, W.leaf, 90, true, true); add('birch', birch.trunk, W.birch, 70); add('birch', birch.crown, W.leaf, 70, true, true);
+    add('pine', fir.trunk, W.bark, 200); add('pine', fir.crown, W.leaf, 200, true, true); add('far0', cross(8.4, 8.4, 2, 0, 0.25, 0.5, 1), W.far, 900, false, true); add('far1', cross(5, 10, 2, 0.5, 0.75), W.firs, 900, false, true);
     const bend = 'transformed.xz += vec2(sin(uT*1.7 + ph + position.x*.5), cos(uT*1.3 + ph + position.z*.6))*.07*position.y;';
     add('wheat', crop(1.05, 5), card(wheatT(), bend, true), 100, false); add('corn', crop(2.1, 3), card(cornT(), bend + '\n', true), 100, true); add('sun', crop(1.6, 3), card(sunT(), bend + '\n\n', true), 100, true);
-    const tf = cross(2, 0.62, 3); add('tuft', tf, card(tuftT(), bend + '\n\n\n', false, 0.3), 300, false, true);
-    add('bush', tree.crown.clone().translate(0, -2.9, 0).scale(0.55, 0.42, 0.55), tree.leaf, 90, true, true);
+    add('tuft', tufts(9), foliage({ map: photo('tuft', '#808080'), alphaTest: 0.35 }, bend, '', 1), 500, false, true);
+    add('bush', bush(4, 1, 1.35, 1.5), W.leaf, 90, true, true);
     add('rail', railGeo(), vc, n * 20); add('house0', house(0xe6dfcf, 0x9a4a34, false), vc, 26, true, true); add('house1', house(0x8c6342, 0x4d565c, true), vc, 26, true, true); add('barn', barn(), vc, 8);
     add('silo', join([cyl(2, 2, 10, 0, 4.5, 0, 0xb9bec2, 20), paintGeo(new THREE.SphereGeometry(2, 20, 8, 0, 7, 0, Math.PI / 2).translate(0, 9.5, 0), 0x8f969b), ...[1, 3, 5, 7, 9].map((y) => cyl(2.05, 2.05, 0.1, 0, y, 0, 0x90979c, 20))]), vc, 10);
     add('hay', join([paintGeo(new THREE.CylinderGeometry(0.8, 0.8, 1.3, 20).rotateZ(Math.PI / 2).translate(0, 0.74, 0), 0xb8954a, 0.12), ...[-0.66, 0.66].map((x) => paintGeo(new THREE.TorusGeometry(0.45, 0.05, 5, 18).rotateY(Math.PI / 2).translate(x, 0.74, 0), 0x8f7238)), cyl(0, 0, 0.01, 0, 0, 0, 0)]), vc, 90);

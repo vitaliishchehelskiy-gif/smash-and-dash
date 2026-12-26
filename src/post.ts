@@ -33,7 +33,7 @@ export class Post {
   constructor(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
     this.c = new EffectComposer(r, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2, depthTexture: new THREE.DepthTexture(4, 4) }));
     this.c.addPass(new RenderPass(scene, cam)); this.ao = new Ao(cam); this.c.addPass(this.ao);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.2, 0.7, 1.1); this.c.addPass(this.bloom);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.2, 0.7, 1.6); this.c.addPass(this.bloom);
     // Свечение не трогает альфу: в ней плотность дыма
     const bm = this.bloom.blendMaterial; bm.blending = THREE.CustomBlending; bm.blendSrc = THREE.SrcAlphaFactor; bm.blendDst = THREE.OneFactor; bm.blendSrcAlpha = THREE.ZeroFactor; bm.blendDstAlpha = THREE.OneFactor;
     this.grade = new ShaderPass(new THREE.ShaderMaterial({
@@ -46,8 +46,8 @@ export class Post {
           gl_FragColor=vec4(c,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-          c=gl_FragColor.rgb; float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,.93);
-          c*=mix(vec3(.96,1.,1.04),vec3(1.025,1.,.965),smoothstep(.1,.75,l)); c*=1.-r*.38;
+          c=gl_FragColor.rgb; float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.02);
+          c*=mix(vec3(.96,1.,1.04),vec3(1.012,1.,.982),smoothstep(.1,.75,l)); c*=1.-r*.3;
           c+=(fract(sin(dot(gl_FragCoord.xy+t,vec2(12.9898,78.233)))*43758.5453)-.5)*.014;
           gl_FragColor=vec4(c,1.); }`,
     }));

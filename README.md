@@ -24,6 +24,10 @@ npm run dev
 
 Сборка: `npm run build`, проверки: `npm test`.
 
+## Природа
+
+Листва, кора и трава сняты с деревьев и текстур EZ-Tree (Daniel Greenheck, MIT, github.com/dgreenheck/ez-tree), земля, луг и скалы — фотографии Poly Haven (CC0, polyhaven.com), берёзовая кора — TextureCan (CC0, texturecan.com/details/221). Облака, горы и холмы на горизонте посчитаны заранее для этой игры. Всё лежит в `public/tex`.
+
 ## Модели
 
 Модели машин взяты со Sketchfab и изменены: сетка упрощена, детали разделены, кузов перекрашен.

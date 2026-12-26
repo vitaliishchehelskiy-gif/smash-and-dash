@@ -96,6 +96,9 @@ export const TUNE = {
 };
 
 export const CREDITS = [
+  { title: 'EZ-Tree (leaves, bark, grass)', author: 'Daniel Greenheck', license: 'MIT', src: 'github.com/dgreenheck/ez-tree' },
+  { title: 'Bark Brown 02, Aerial Grass Rock, Forrest Ground 03, Mossy Rock', author: 'Poly Haven', license: 'CC0', src: 'polyhaven.com' },
+  { title: 'Birch Tree Bark', author: 'TextureCan', license: 'CC0', src: 'texturecan.com/details/221' },
   { title: "Duke '69 - Low Poly Model", author: 'Daniel Zhabotinsky', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/duke-69-low-poly-model-46fed79f600c4fc69e060991f9e3e4f9' },
   { title: 'Generic passenger car pack', author: 'Comrade1280', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5' },
   { title: 'Wide Body', author: 'All-Wide', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/8a8f31ffd28748f9bde769ac82cd882c' },
