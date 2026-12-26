@@ -22,7 +22,7 @@ npm install
 npm run dev
 ```
 
-Сборка: `npm run build`, проверки: `npm test`.
+Сборка для сайта: `npm run build` (папка `dist`), для YouTube Playables: `npm run build:yt` (папка `dist-youtube`), проверки: `npm test`.
 
 ## Природа
 

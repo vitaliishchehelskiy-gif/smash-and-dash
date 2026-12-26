@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-youtube
 .claude
 # Исходные модели и личные файлы остаются только на компьютере
 /models/

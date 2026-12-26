@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { CARS, DRIVE_MAX, PRESETS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
-import { sdk } from './sdk.ts';
+import { inYT, sdk } from './sdk.ts';
 import { clock, lang as language, num, setLang, t } from './i18n.ts';
 import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
 import { newCar, parse, restart, store, type Save, type Sum } from './save.ts';
@@ -91,6 +91,7 @@ addEventListener('pointerdown', () => sound.unlock(), true);
 for (const n of ['contextmenu', 'gesturestart', 'selectstart']) document.addEventListener(n, (e) => e.preventDefault());
 document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.dlg,.scroll')) e.preventDefault(); }, { passive: false });
 addEventListener('keydown', (e) => {
+  if (held) return; // площадка попросила паузу
   if (e.target instanceof HTMLInputElement) { if (e.code === 'Escape' || e.code === 'Enter') e.target.blur(); return; } // печатают номер
   if (e.code === 'Escape') { if (!e.repeat) escape(); return; } // без preventDefault: Esc нужен YouTube
   if (/^(Arrow|Space)/.test(e.code) && mode === 'run') e.preventDefault();
@@ -144,10 +145,10 @@ function startRun() {
 function pause() { if (mode !== 'run') return; mode = 'pause'; resetInput(); ui.pause(rows(true)); }
 /** Сделано до заезда: заезд может засчитаться дважды, если его продолжили. won — машины, открытые в нём */
 let sumWas: Sum = { near: 0, slide: 0, flee: 0 }, won: string[] = [];
-/** Засчитывает заезд: монеты, рекорд, счётчик. После продолжения добавляет только разницу. */
-function settle() {
+/** Засчитывает заезд: монеты, рекорд, счётчик. После продолжения добавляет только разницу. ended — заезд кончился, а не прерван площадкой */
+function settle(ended = true) {
   const total = Math.floor(sim.score); save.coins += sim.coins - banked; banked = sim.coins;
-  if (!counted) { counted = true; save.runs++; }
+  if (ended && !counted) { counted = true; save.runs++; }
   const w = sumWas; save.sum = { near: w.near + sim.nearCount, slide: w.slide + Math.floor(sim.stat.slide), flee: w.flee + sim.police.escaped }; const got = award(save); if (got.length) { won.push(...got); sound.buy(); }
   if (total > save.best) { save.best = total; sdk.score(total); }
   store(save);
@@ -175,7 +176,7 @@ let need = 0;
 function shortOf(price: number) { need = price; sound.deny(); const car = CARS[gIndex], more = price - save.coins, free = tune === null && !save.owned[car.id] ? car.id : ''; if (!giftOf(save.gift).pay && !free) { ui.toast('noCoins'); return; } dialog = 'short'; ui.short(more, save, free); }
 
 async function action(a: string) {
-  if (adBusy) return; const [k, v] = a.split(':'); sound.click(); adBusy = true;
+  if (adBusy || held) return; const [k, v] = a.split(':'); sound.click(); adBusy = true;
   try {
     switch (k) {
       case 'pause': pause(); break;
@@ -191,7 +192,7 @@ async function action(a: string) {
       case 'next': await showCar(1); break;
       case 'color': { const id = CARS[gIndex].id, o = save.owned[id]; if (!o) { view.setColor(+v); break; } o.color = +v; store(save); if (tune !== null) await fitItem(tryId); else { view.tune(o.tune, o.color, view.rim); ui.garage(gIndex, save, rows(false)); } break; }
       case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { shortOf(c); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
-      case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { shortOf(c.price); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
+      case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { shortOf(c.price); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); if (!nextCar(save)) ui.toast('allCars'); break; }
       case 'map': save.map = v === '1' ? 1 : v === '2' ? 2 : v === '3' ? 3 : 0; store(save); ui.maps(save, !!save.owned[CARS[gIndex].id]); break; // сама карта строится, когда выбор закрыт
       case 'maps': if (mode === 'garage' && tune === null) { dialog = 'maps'; mapWas = save.map; ui.maps(save, !!save.owned[CARS[gIndex].id]); } break;
       case 'tune': if (mine()) await toMenu(); break;
@@ -437,15 +438,25 @@ function drawGarage(dt: number) {
 /* ---------- цикл ---------- */
 let slowT = 0, /** чёткость картинки на минимальной графике: последнее, чем ещё можно пожертвовать */ sharp = 1;
 function autoQuality(dt: number) { // на слабом устройстве качество снижается само, пока игрок не выбрал его вручную
-  if (!save.autoQ || (save.quality < 0 && sharp < 0.7) || document.hidden || !document.hasFocus()) return; // окну без фокуса браузер сам режет частоту, это не слабое устройство
+  if (!save.autoQ || (save.quality < 0 && sharp < 0.7) || sdk.away()) return; // окну без фокуса браузер сам режет частоту, это не слабое устройство
   slowT = clamp(slowT + (dt > 1 / 20 ? dt * 2 : dt > (save.quality === 2 ? 1 / 48 : 1 / 36) ? dt : -dt * 2), 0, 9);
   if (slowT > 2.5) { slowT = 0; if (save.quality < 0) sharp -= 0.17; else { save.quality--; save.hold = 5; store(save); } applyQuality(); }
 }
 /** Какие кнопки подсветить */
 const lit = () => [sim.gas > 0 && 'gas', sim.brake > 0 && 'brake', (held1('drift') || latch.has('drift') || keys.has('Space')) && 'drift', (sim.nitroT > 0 || held1('nitro')) && 'nitro', wheel.id >= 0 && 'wheel', held1('left') && 'left', held1('right') && 'right'].filter(Boolean).join(' ');
+/** Кадры идут, только пока площадка не просит паузу: на паузе цикл останавливается совсем, а не крутится вхолостую */
+let loop = 0, begun = false;
+const wake = () => { if (!loop && begun && !held) { last = performance.now(); loop = requestAnimationFrame(frame); } };
+const halt = () => { cancelAnimationFrame(loop); loop = 0; };
+/** Ждёт конца паузы: на ней нельзя ничего качать */
+let waiting: (() => void)[] = [];
+const awake = () => (held ? new Promise<void>((r) => waiting.push(r)) : Promise.resolve());
+/** Пауза и продолжение от площадки. На паузе стоит всё: кадры, звук, анимации, кнопки, загрузка; прогресс заезда сохраняется, потому что игра может и не продолжиться */
+function suspend() { if (held) return; held = true; halt(); sound.hold(true); document.body.inert = true; document.body.classList.add('held'); pause(); if (mode === 'pause') settle(false); else store(save); }
+function resume() { if (!held) return; held = false; document.body.inert = false; document.body.classList.remove('held'); sound.hold(false); wake(); const w = waiting; waiting = []; w.forEach((f) => f()); }
 function frame(now: number) {
-  requestAnimationFrame(frame);
-  if (held || !view) { last = now; return; }
+  loop = requestAnimationFrame(frame);
+  if (!view) { last = now; return; }
   // Кадр раз в четверть секунды и реже — это фоновая вкладка, а не слабое устройство
   if (mode === 'run' && now - last < 250) autoQuality((now - last) / 1000);
   tick(now, true);
@@ -472,7 +483,7 @@ function tick(now: number, draw: boolean) {
 async function boot() {
   const [raw, lang] = await Promise.all([sdk.load(), sdk.language(), skyReady()]);
   save = parse(raw);
-  ui.layout(!fine.matches, !!save.pad); setLang(lang); document.title = lang.startsWith('ru') ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
+  ui.layout(!fine.matches, !!save.pad); setLang(lang); document.documentElement.lang = language(); document.title = language() === 'ru' ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
   if (save.autoQ) { // сниженная автоматически графика через несколько запусков пробует подняться на ступень, но не выше, чем потянет видеочип
     const top = guess(renderer.getContext()); if (save.quality < top) { if (save.hold) save.hold--; else save.quality++; } else save.quality = top;
@@ -483,14 +494,16 @@ async function boot() {
   scene.add(camera);
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
   applyMap(); resize(); addEventListener('resize', resize);
-  sdk.lifecycle(() => { held = true; sound.hold(true); if (mode === 'run') pause(); }, () => { held = false; sound.hold(false); last = performance.now(); });
-  sdk.audio((on) => sound.setEnabled(on));
+  sdk.lifecycle(suspend, resume); sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
   // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне
   await Promise.all([setCar(save.car), traffic.load(['sedan', 'minivan', 'pickup']), photosReady()]);
-  startRun(); applyQuality(); if (save.quality < 1) traffic.warm(); drawRun(0.016, false); view.compile(() => renderer.compile(scene, camera)); last = performance.now(); requestAnimationFrame(frame); sdk.ready();
+  startRun(); applyQuality(); if (save.quality < 1) traffic.warm(); drawRun(0.016, false); view.compile(() => renderer.compile(scene, camera)); begun = true; wake(); if (inYT) sound.unlock(); sdk.ready(); if (save.best) sdk.score(save.best); // на YouTube звук включается сразу, без первого касания
   // На слабом телефоне остальные машины только скачиваются: разбирать их посреди заезда — рывки и лишняя память
-  void ['hatchback', 'wagon', 'suv'].reduce((p, id) => p.then(() => traffic.load([id])), Promise.resolve()).then(() => Promise.all(CARS.map((c): Promise<unknown> => (save.quality > 0 ? loadModel(c.id) : fetch(`./models/${c.id}.glb`).then((r) => r.blob()))))).catch(() => sdk.warn());
+  void (async () => {
+    for (const id of ['hatchback', 'wagon', 'suv']) { await awake(); await traffic.load([id]); }
+    for (const { id } of CARS) { await awake(); await (save.quality > 0 ? loadModel(id) : fetch(`./models/${id}.glb`).then((r) => r.blob())); }
+  })().catch(() => sdk.warn());
 }
 if (import.meta.env.DEV) Object.assign(window, { G: { get sim() { return sim; }, get view() { return view; }, get save() { return save; }, get mode() { return mode; }, get r() { return renderer; }, camera, scene, get world() { return world; }, action, play: (sec: number, stop?: () => boolean) => { for (let i = 0; i < sec * 60; i++) { tick(last + 1000 / 60, false); if (stop?.()) break; } tick(last + 1, true); last = performance.now(); }, keys } });
 boot().catch((e) => { console.error(e); sdk.error(); ui.fatal('glErr'); });

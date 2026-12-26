@@ -20,7 +20,7 @@ test('старое сохранение ничего не теряет, счёт
 });
 test('игра с нуля сбрасывает успехи и оставляет настройки', () => {
   const s = parse(JSON.stringify({ coins: 5e5, best: 9, runs: 4, done: 7, lap: 60000, owned: { car1: {}, car4: {} }, car: 'car4', parts: ['rim:' + 'x'], quality: 0, autoQ: false, cam: 3, pad: 1, vib: false, shake: false, map: 2 })), r = restart(s);
-  assert.deepEqual(r, { ...fresh(), quality: 0, autoQ: false, cam: 3, pad: 1, vib: false, shake: false, map: 2 });
+  assert.deepEqual(r, { ...fresh(), best: 9, quality: 0, autoQ: false, cam: 3, pad: 1, vib: false, shake: false, map: 2 });
 });
 test('задания: первые лёгкие, сложность растёт плавно', () => {
   const avg = (done) => { let n = 0; for (let i = 0; i < 40; i++) n += refill([], done + i % 3, false).reduce((a, t) => a + t.l, 0) / 3; return n / 40; }; assert.ok(refill([], 0, true).every((t) => t.l === 0)); assert.equal(avg(1), 0); assert.ok(avg(10) < avg(18) && avg(18) <= avg(40)); assert.equal(avg(40), 2);

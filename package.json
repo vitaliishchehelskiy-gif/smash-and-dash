@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/",
     "build": "tsc --noEmit && vite build && node tools/check-build.mjs",
+    "build:yt": "tsc --noEmit && vite build --mode youtube && node tools/check-build.mjs dist-youtube",
     "preview": "vite preview"
   },
   "dependencies": {

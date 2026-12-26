@@ -1,7 +1,8 @@
 // Проверка сборки по требованиям YouTube Playables и ТЗ: размеры, имена файлов, отсутствие внешних адресов.
+// Сборка для самого YouTube (dist-youtube) проверяется ещё и на браузерные функции, которые там запрещены.
 import fs from 'node:fs';
 import path from 'node:path';
-const root = path.resolve(import.meta.dirname, '..', 'dist'), MB = 1024 ** 2, files = [], bad = [], warn = [];
+const dir = process.argv[2] ?? 'dist', yt = dir === 'dist-youtube', root = path.resolve(import.meta.dirname, '..', dir), MB = 1024 ** 2, files = [], bad = [], warn = [];
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : files.push(path.join(d, e.name))));
 walk(root);
 let total = 0;
@@ -13,6 +14,7 @@ for (const f of files) {
     const s = fs.readFileSync(f, 'utf8');
     for (const [u] of s.matchAll(/https?:\/\/[^\s"'`<>)\\]+/g)) if (u !== 'https://www.youtube.com/game_api/v1' && !/^http:\/\/www\.w3\.org\//.test(u)) (/\.html$/.test(f) ? bad : warn).push(`адрес в ${rel}: ${u}`);
     if (/\.html$/.test(f) && /(src|href)="\//.test(s)) bad.push(`абсолютный путь в ${rel}`);
+    if (yt) for (const [w] of s.matchAll(/visibilitychange|document\.hidden|document\.visibilityState|pagehide|beforeunload|localStorage|sessionStorage|indexedDB|document\.cookie|navigator\.languages?|navigator\.clipboard|orientation\.lock|\bWebAssembly\b|\beval\(|new Function|new Worker|window\.open|<a\s/g)) bad.push(`запрещено на YouTube, ${rel}: ${w}`);
     if (/\.html$/.test(f) && s.indexOf('game_api/v1') > s.indexOf('type="module"')) bad.push('SDK подключён после кода игры');
   }
 }

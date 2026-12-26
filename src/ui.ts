@@ -74,11 +74,11 @@ export class UI {
     else { const cz = h.chase < 0 ? '' : h.caught > 0.12 ? t('keepGo') : String(Math.ceil(h.chase)); this.set('cz', cz, () => { $.cz.hidden = !cz; $.cz.children[0].textContent = t('chase'); $.cz.children[1].textContent = cz; }); }
     this.set('ge', h.gear, () => ($.ge.textContent = h.gear));
   }
-  pop(text: string, cls = '') { const p = this.$.po; if (!p) return; const d = document.createElement('div'); d.textContent = text; d.className = cls; d.style.top = p.children.length * 26 + 'px'; p.append(d); setTimeout(() => d.remove(), 1000); while (p.children.length > 4) p.firstChild!.remove(); }
+  pop(text: string, cls = '') { const p = this.$.po; if (!p) return; const d = document.createElement('div'); d.textContent = text; d.className = cls; d.style.top = p.children.length * 26 + 'px'; p.append(d); d.onanimationend = () => d.remove(); while (p.children.length > 4) p.firstChild!.remove(); }
   flash(color: string) { const f = this.$.fl; if (!f) return; f.style.setProperty('--fc', color); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on'))); }
   hint(k: Key | null, arrows = false) { if (this.$.hi) this.$.hi.innerHTML = k ? `${arrows ? `<div class="sides">${I.left}${I.right}</div>` : ''}<div class="hint">${t(k)}</div>` : ''; }
   close() { this.over.innerHTML = ''; }
-  toast(k: Key, more = '') { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k) + more; this.el.append(d); setTimeout(() => d.remove(), 1900); }
+  toast(k: Key, more = '') { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k) + more; this.el.append(d); d.onanimationend = () => d.remove(); }
   pause(tasks: TaskRow[]) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${btn('resume', t('resume'), 'big')}${btn('settings', t('settings'), 'dark')}${btn('garage', t('garage'), 'dark')}</div></div>`; }
   /** Шкала множителя: где бегунок сейчас и на чём его остановили */
   private x = 0; private from = 0; private held = false; private coins = 0;
@@ -106,7 +106,7 @@ export class UI {
     this.over.innerHTML = `<div class="dlg"><div class="box res"><h1>${t(r.busted ? 'busted' : 'over')}</h1><div class="big-n">${num(r.score)}</div>${r.won.length ? `<div class="won">${t('newCar')}: <b>${r.won.map(carName).join(', ')}</b></div>` : ''}
       <div class="sub ${r.record ? 'rec' : ''}">${r.record ? t('record') : `${t('best')}: ${num(r.best)} · ${t('toBest')}: ${num(r.best - r.score)}`}</div>
       <div class="rl"><div class="row"><span>${t('coins')}</span><span>${coin}+${num(r.coins)}</span></div><div class="pair"><div class="row"><span>${t('passes')}</span><span>${r.passes}</span></div><div class="row"><span>${t('speed')}</span><span>${Math.round(r.top)} ${t('kmh')}</span></div></div>${taskList(r.tasks)}</div>
-      <div class="rr"><div class="gg">${btn('garage', t('garage'), 'dark')}${btn('again', t('again'), 'big')}</div>${coins ? offer('mult', `${t('mulAd')} <em id="mlk">×2</em>`, `<em id="mlc"></em>`, scale, 'mul') : ''}${r.canContinue ? offer('continue', t('contAd'), near ? `${t('untilBest')} ${num(gap)}` : `${t('halfBody')} ${T.reviveDurability}%`) : ''}</div>${r.next && !r.won.length ? `<div class="nx"><small>${t(r.next === r.ride ? 'rideOver' : 'nextCar')}: ${carName(r.next)}</small>${goalList(r.goals)}</div>` : ''}</div></div>`;
+      <div class="rr"><div class="gg">${btn('garage', t('garage'), 'dark')}${btn('again', t('again'), 'big')}</div>${coins ? offer('mult', `${t('mulAd')} <em id="mlk">×2</em>`, `<em id="mlc"></em>`, scale, 'mul') : ''}${r.canContinue ? offer('continue', t('contAd'), near ? `${t('untilBest')} ${num(gap)}` : `${t('halfBody')} ${T.reviveDurability}%`) : ''}</div>${r.next && !r.won.length ? `<div class="nx"><small>${t(r.next === r.ride ? 'rideOver' : 'nextCar')}: ${carName(r.next)}</small>${goalList(r.goals)}</div>` : r.next ? '' : `<div class="nx all"><small>${t('allCars')}</small></div>`}</div></div>`;
   }
   settings(s: Save, wipe: boolean) {
     const seg = (a: string, cur: number, l: string[]) => `<span class="seg">${l.map((x, i) => btn(`${a}:${i}`, x, i === cur ? '' : 'dark')).join('')}</span>`;
