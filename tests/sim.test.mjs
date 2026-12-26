@@ -69,8 +69,8 @@ test('дрифт: ручник срывает зад, угол держится,
   const ev = run(s, () => ({ ...idle, steer: 1, drift: true }), 1.1), v = s.v;
   assert.ok(ev.some((e) => e.t === 'driftStart')); assert.ok(s.slip > 0.45 && s.slip < 0.8, 'угол ' + s.slip); assert.ok(v < 30.5 && v > 22, 'занос не разгоняет ' + v);
   assert.ok(s.nitro > 0.05 && s.nitro < 0.13, 'нитро ' + s.nitro);
-  const ev2 = []; while (Math.abs(s.slip) > 0.08 && i++ < 100) { s.step(idle); ev2.push(...s.ev); s.ev.length = 0; }
-  assert.ok(i / 60 > 0.15 && i / 60 < 0.8, 'выравнивание ' + i / 60); ev2.push(...run(s, () => idle, 0.4)); assert.ok(ev2.some((e) => e.t === 'driftEnd'));
+  const ev2 = []; while (Math.abs(s.slip) > 0.08 && i++ < 120) { s.step(idle); ev2.push(...s.ev); s.ev.length = 0; }
+  assert.ok(i / 60 > 0.4 && i / 60 < 1.4, 'выравнивание ' + i / 60); ev2.push(...run(s, () => idle, 0.4)); assert.ok(ev2.some((e) => e.t === 'driftEnd'));
 });
 test('ручник без руля: зад заблокирован, машина тормозит прямо, но хуже, чем педалью', () => {
   const s = mk(3); s.setSpeed(100 / 3.6); const a = s.s; let i = 0; while (s.v > 0 && i++ < 900) { s.traffic = []; s.nextRow = 1e9; s.step({ ...idle, gas: 0, drift: true }); }

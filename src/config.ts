@@ -17,7 +17,8 @@ export const T = {
   edge: 6.35, // насколько центр машины может уйти от оси дороги
   nearGap: 0.8, nearPoints: 50, nearNitro: 0.34, chainMax: 5, chainTime: 4,
   nitroTime: 3, nitroBoost: 1.4,
-  driftMaxAngle: (35 * Math.PI) / 180, driftNitro: 0.1, driftPoints: 60,
+  driftMaxAngle: (39 * Math.PI) / 180, driftGrow: 1.5, driftFlick: 3, driftPull: 0.2, // предельный угол; как быстро руль его добавляет и как быстро снимает контрруль, рад/с; насколько тянет туда, куда смотрит нос
+  driftNitro: 0.1, driftPoints: 60,
   hit: 25, hitHeavy: 50, invuln: 1,
   copScore: 6000, copEvery: 5000, copTime: 45, // счёт первой погони, пауза до следующей, сколько секунд она длится
   lapPoints: 500, wallHit: 3.5, // за круг дрифт-трассы; с какой боковой скорости удар о стенку бьёт машину, м/с
