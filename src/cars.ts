@@ -15,6 +15,8 @@ import { hood, pipe, tipsOf, wing, type Body, type Piece, type Skin, type V } fr
 import { vinyl } from './vinyl.ts';
 import { findLamps, splitTails, type Lamps } from './lamps.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, smoothBody, splitExhaust, trimMat } from './detail.ts';
+import { crisp } from './air.ts';
+import { recut, stock } from './stock.ts';
 import { catchNeon, Neon } from './neon.ts';
 import { CARS, POLICE, TRAFFIC, type CarDef } from './config.ts';
 
@@ -22,7 +24,7 @@ const loader = new GLTFLoader();
 const cache = new Map<string, Promise<THREE.Group>>();
 export const loadModel = (id: string) => {
   let p = cache.get(id);
-  if (!p) { p = loader.loadAsync(`./models/${id}.glb`).then((g) => { if (/^car\d/.test(id)) { if (id === 'car3') splitExhaust(g.scene); smoothBody(g.scene, id); splitTails(g.scene); lampCoords(g.scene); carCoords(g.scene); } return g.scene; }); p.catch(() => cache.delete(id)); cache.set(id, p); }
+  if (!p) { p = loader.loadAsync(`./models/${id}.glb`).then((g) => { if (/^car\d/.test(id)) { if (id === 'car3') splitExhaust(g.scene); recut(g.scene, id); smoothBody(g.scene, id); splitTails(g.scene); lampCoords(g.scene); carCoords(g.scene); } return g.scene; }); p.catch(() => cache.delete(id)); cache.set(id, p); }
   return p;
 };
 export const loadRim = (id: string) => loadModel('rims/' + id).then((g) => g.getObjectByName('rim') ?? g);
@@ -95,7 +97,7 @@ export class CarView {
       const m = o as THREE.Mesh; if (!m.isMesh) return;
       const a = m.material as THREE.MeshStandardMaterial;
       if (!mats.has(a)) {
-        const c = a.name === 'paint' ? paintMat(a.name) : a.clone(); mats.set(a, c);
+        const c = a.name === 'paint' ? paintMat(a.name) : a.clone(); mats.set(a, crisp(c));
         c.side = THREE.DoubleSide;
         if (a.name === 'paint') { c.map = null; c.metalness = def.metal * 0.2; c.roughness = 0.6; c.envMapIntensity = 0.72; this.paint.push(c); }
         else if (a.name === 'glass') { c.map = null; c.color.set(0x0c1418); c.transparent = true; c.opacity = this.tint; c.roughness = 0.05; c.metalness = 0.6; c.depthWrite = false; c.metalness = 0; c.color.set(def.fit ? 0x05080a : 0x0c1418); glassFx(c); this.glass.push(c); }
@@ -108,6 +110,9 @@ export class CarView {
     for (const c of [...model.children]) {
       if (c.name.startsWith('wheel_')) { this.wheels.push(c); this.root.add(c); }
       else { this.chassis.add(c); this.parts.set(c.name, c); c.updateMatrix(); this.home.set(c.name, c.matrix.clone()); if (c.name === 'steering_wheel') { this.wheel = c; this.wheelQ.copy(c.quaternion); if (c.userData.axis) this.axis.fromArray(c.userData.axis); } }
+    }
+    for (const b of stock(def.id)) { // эмблемы, решётка, сиденья: лежат на своих деталях, замеры обвесов их не видят
+      const o = this.parts.get(b.part); if (!o) continue; const m = new THREE.Mesh(b.geo, crisp(b.mat)); m.applyMatrix4(this.home.get(b.part)!.clone().invert()); m.castShadow = m.receiveShadow = true; m.userData.tuned = true; o.add(m); if (b.with) this.bits.push([b.with, m]);
     }
     this.hubs = makeHubs(def.id, this.wheels, this.root); this.wheels = this.hubs.map((h) => h.pivot); plate(def.id, this.chassis);
     this.root.add(this.chassis, blobShadow(def.half[0] * 2, def.half[1] * 2));
@@ -148,7 +153,9 @@ export class CarView {
     if (this.neon) catchNeon(this.root);
   }
   /** Прячет заводское крыло и трубы, если стоят другие. Цельный кусок модели отделяется один раз, потом только скрывается */
+  private bits: ['wing' | 'pipe', THREE.Mesh][] = [];
   private stockParts(wingOff: boolean, pipeOff: boolean) {
+    for (const [k, m] of this.bits) m.visible = !(k === 'wing' ? wingOff : pipeOff);
     const id = this.def.id, set = (k: 'wing' | 'pipe', off: boolean, part: string, mats: RegExp, inside: (b: THREE.Box3) => boolean) => { const key = k + part; if (off && !this.gone[key]) this.gone[key] = this.split(part, mats, inside); this.gone[key]?.forEach((m) => (m.visible = !off)); }, all = () => true;
     if (id === 'car3') { set('wing', wingOff, 'trunk', /^m14$/, all); set('wing', wingOff, 'body', /^paint$/, (b) => b.min.y > 1.04 && b.max.z < -1.45); } if (id === 'car5') set('wing', wingOff, 'trunk', /^m1$/, (b) => b.max.x - b.min.x > 1.5 && b.max.z < -1.7);
     if (id === 'car3') set('pipe', pipeOff, 'body', /^exhaust$/, all); if (id === 'car2') set('pipe', pipeOff, 'body', /^m/, (b) => b.max.y < 0.36 && b.max.z < -1.2 && b.min.z < -2.05 && b.min.x > 0.05 && b.max.x < 0.62); if (id === 'car1') set('pipe', pipeOff, 'body', /^m1$/, (b) => b.max.y < 0.36 && b.min.z < -2.3 && b.max.x - b.min.x < 0.3);
@@ -206,7 +213,7 @@ export class CarView {
   /** Ставит колёса по ширине: чем сильнее повёрнуты передние, тем глубже они уходят под крыло */
   private seat() { for (const h of this.hubs) { const x: number = h.axle.userData.x ?? h.at.x, [f, k, r] = this.tuck, a = Math.min(0.68, Math.abs(h.pivot.rotation.y)); h.axle.position.x = x - (h.left ? 1 : -1) * (h.front ? f + k * (a < 0.5 ? 2 * a * (1 - a) : a) : r); } }
   /** Путь передних и задних колёс за кадр: при пробуксовке и блокировке он разный */
-  roll(front: number, rear: number) { this.spin = (this.spin + front / 0.31) % (Math.PI * 2); this.spinR = (this.spinR + rear / 0.31) % (Math.PI * 2); this.wheels.forEach((w) => (w.rotation.x = w.name[6] === 'f' ? this.spin : this.spinR)); }
+  roll(front: number, rear: number) { this.spin += front; this.spinR += rear; for (const h of this.hubs) h.pivot.rotation.x = ((h.front ? this.spin : this.spinR) / h.R) % (Math.PI * 2); }
   repair(stage = 0) {
     this.debris.length = 0;
     for (const [n, o] of this.parts) { this.chassis.add(o); o.visible = true; this.home.get(n)!.decompose(o.position, o.quaternion, o.scale); }

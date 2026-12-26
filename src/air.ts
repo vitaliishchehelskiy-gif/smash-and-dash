@@ -3,7 +3,22 @@ import * as THREE from 'three';
 // Воздух: вблизи дымка общего цвета, а на краю видимости предметы растворяются в том небе и тех горах, что за ними.
 // Поэтому край мира не виден: нет ни серой стены, ни белых силуэтов на фоне гор.
 export const airCube: { value: THREE.Texture | null } = { value: null };
+/** Чёткое отражение для машин: небо вместе с деревьями или домами вокруг дороги */
+export const shineCube: { value: THREE.Texture | null } = { value: null };
 const C = THREE.ShaderChunk;
+// Обычное отражение хранится размытым, и лак с хромом выглядят молочными. Гладкие детали машин берут его из чёткого куба
+C.envmap_physical_pars_fragment = C.envmap_physical_pars_fragment.replace('	vec3 getIBLRadiance(', `	#ifdef CRISP
+	uniform samplerCube shineCube;
+	vec3 getIBLRadiance( const in vec3 viewDir, const in vec3 normal, const in float roughness ) {
+		vec3 r = transformDirectionByInverseViewMatrix( normalize( mix( reflect( - viewDir, normal ), normal, pow4( roughness ) ) ), viewMatrix );
+		vec3 sharp = texture( shineCube, r, roughness * 12. ).rgb; float k = smoothstep( .2, .45, roughness );
+		if ( k > 0. ) sharp = mix( sharp, textureLod( envMap, envMapRotation * r, roughnessToMip( roughness ) ).rgb, k );
+		return sharp * envMapIntensity;
+	}
+	#else
+	vec3 getIBLRadiance(`).replace('	#ifdef USE_RETROREFLECTION', '	#endif\n	#ifdef USE_RETROREFLECTION');
+/** Переводит материал на чёткие отражения */
+export const crisp = <M extends THREE.Material>(m: M): M => { m.defines = { ...m.defines, CRISP: '' }; return m; };
 C.fog_pars_vertex = C.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth; varying vec3 vAir;');
 C.fog_vertex = C.fog_vertex.replace('vFogDepth = - mvPosition.z;', 'vFogDepth = - mvPosition.z; vAir = ( vec4( mvPosition.xyz, 0. ) * viewMatrix ).xyz;');
 C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth; varying vec3 vAir; uniform samplerCube airCube;');
@@ -18,8 +33,8 @@ C.fog_fragment = C.fog_fragment.replace('float fogFactor = smoothstep( fogNear, 
 
 // Картинка неба нужна каждому материалу, в том числе со своими вставками в шейдер
 type Hook = THREE.Material['onBeforeCompile'];
-const hooks = new WeakMap<THREE.Material, Hook>(), plain: Hook = (s) => { s.uniforms.airCube = airCube; };
+const hooks = new WeakMap<THREE.Material, Hook>(), plain: Hook = (s) => { s.uniforms.airCube = airCube; s.uniforms.shineCube = shineCube; };
 Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true, get(this: THREE.Material) { return hooks.get(this) ?? plain; },
-  set(this: THREE.Material, f: Hook) { const g: Hook = (s, r) => { s.uniforms.airCube = airCube; f.call(this, s, r); }; g.toString = () => f.toString(); hooks.set(this, g); },
+  set(this: THREE.Material, f: Hook) { const g: Hook = (s, r) => { s.uniforms.airCube = airCube; s.uniforms.shineCube = shineCube; f.call(this, s, r); }; g.toString = () => f.toString(); hooks.set(this, g); },
 });

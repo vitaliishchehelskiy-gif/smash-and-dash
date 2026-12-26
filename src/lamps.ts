@@ -5,7 +5,7 @@ export interface Spot { /** место на кузове */ p: THREE.Vector3; /*
 export interface Lamps { front: Spot[]; rear: Spot[] }
 interface Sample { p: THREE.Vector3; n: THREE.Vector3; w: number }
 /** Размеры ореола в метрах: плотный у стекла и широкий слабый вокруг */
-export const CORE = 0.24, HALO = 0.62;
+export const CORE = 0.24, HALO = 0.5;
 
 const fall = (d: number, size: number) => Math.max(0, 1 - (2 * d) / size) ** 2;
 /** Собирает густую россыпь в несколько точек не ближе step друг к другу, на каждую сторону не больше max */
@@ -57,7 +57,8 @@ export function findLamps(root: THREE.Object3D, max = 18, id = ''): Lamps {
       }
     }
   });
-  return { front: spots(bag.front, 0.05, max), rear: spots(bag.rear, 0.05, max) };
+  const front = spots(bag.front, 0.05, max); if (id === 'car4') for (const s of front) { s.w *= 0.55; s.h *= 0.16; } // фара Барона большая и светлая, полный ореол её замазывает
+  const rear = spots(bag.rear, 0.05, max); if (id === 'car5') for (const s of rear) { s.w *= 0.6; s.h *= 0.5; } return { front, rear };
 }
 
 /** У модели без отдельного материала фонарей задние стёкла становятся своим мешем, иначе стоп-сигналам нечем гореть */
@@ -77,6 +78,6 @@ export interface Glow { x: number; y: number; z: number; size: number; r: number
 export function shine(out: Glow[], list: Spot[], m: THREE.Matrix4, eye: THREE.Vector3, [r, g, b]: readonly number[], k: number, spread = 1) {
   for (const s of list) {
     P.copy(s.p).applyMatrix4(m); N.copy(s.n).transformDirection(m); const x = eye.x - P.x, y = eye.y - P.y, z = eye.z - P.z, d = Math.hypot(x, y, z) || 1, c = (N.x * x + N.y * y + N.z * z) / d, f = Math.min(1, Math.max(0, (c + 0.05) / 0.5)), a = k * f; if (a < 0.01) continue;
-    const q = { x: P.x, y: P.y, z: P.z, r, g, b, pull: 0.3 }; out.push({ ...q, size: CORE, a: a * s.w }, { ...q, size: HALO * spread, a: a * s.h * 0.45 });
+    const q = { x: P.x, y: P.y, z: P.z, r, g, b, pull: 0.3 }; out.push({ ...q, size: CORE, a: a * s.w }, { ...q, size: HALO * spread, a: a * s.h * 0.34 });
   }
 }

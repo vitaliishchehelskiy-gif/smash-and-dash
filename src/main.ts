@@ -11,7 +11,7 @@ import { makeRoad } from './circuit.ts';
 import { Sim, type Input, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
 import { photosReady, skyReady } from './tex.ts';
-import { airCube } from './air.ts';
+import { airCube, shineCube } from './air.ts';
 import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
 import { shine } from './lamps.ts';
@@ -212,7 +212,7 @@ const fogFar = () => { (scene.fog as THREE.Fog).far = save.quality === 0 ? 255 :
 const skies: ReturnType<typeof makeSky>[] = [];
 /** Город или загород: своё небо, отражения и окружение */
 function applyMap() {
-  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = airCube.value = sky.background; scene.environment = save.quality ? env : null;
+  const m = save.map, sky = (skies[m] ??= makeSky(renderer, m)); env = sky.env; scene.background = airCube.value = sky.background; shineCube.value = sky.shine; scene.environment = save.quality ? env : null;
   world.setMap(m); world.setRoad((garageRoad = makeRoad(makeRng(4), m)), 4); fogFar();
 }
 function applyQuality() {

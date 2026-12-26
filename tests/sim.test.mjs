@@ -153,7 +153,7 @@ test('газ, короткий тормоз и руль: зад срываетс
 test('газ держит угол, сброс газа и отпущенный руль выпрямляют машину', () => {
   for (const car of CARS) for (const v of [18, 28, 50]) {
     const into = () => { const s = free(car, v); go(s, { brake: 1 }, 9); go(s, { steer: 1 }, 60); return s; };
-    let s = into(); const full = s.slip; go(s, { steer: 1, gas: 0.6 }, 60); assert.ok(s.slip > 0.12 && s.slip < full * 0.9, `${car.id} ${v} полгаза ${s.slip} из ${full}`);
+    let s = into(); go(s, { steer: 1 }, 30); const full = s.slip; s = into(); go(s, { steer: 1, gas: 0.6 }, 60); assert.ok(s.slip > 0.12 && s.slip < full * 0.9, `${car.id} ${v} полгаза ${s.slip} из ${full}`);
     for (const inp of [{ steer: 1, gas: 0 }, { steer: 0, gas: 1 }, { steer: 0, gas: 0 }]) { s = into(); const o = go(s, inp, 90); assert.ok(!s.veh.loose && Math.abs(s.slip) < 0.08, `${car.id} ${v} ${JSON.stringify(inp)} ${s.slip}`); assert.ok(Math.min(...o.slip) > -0.12, 'без обратного хлыста ' + Math.min(...o.slip)); assert.ok(o.ev.some((e) => e.t === 'driftEnd')); }
     s = into(); const o = go(s, { steer: -1 }, 80); assert.ok(s.slip < -0.25, 'перекладка ' + s.slip); assert.ok(!o.ev.some((e) => e.t === 'driftEnd'), 'перекладка не рвёт занос'); assert.ok(s.nitro > 0.1);
   }

@@ -104,9 +104,9 @@ const walkPatch: Patch = [['map_fragment', 'diffuseColor.rgb *= mix(.62, .98, ns
 /** Небо рисуется один раз в текстуру: фон и отражения на кузове. land — за городом: на горизонте холмы, в отражениях нет домов. land = 2 — снежные горы */
 export function makeSky(renderer: THREE.WebGLRenderer, land = 0) {
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: SUN }, haze: { value: HAZE }, city: { value: 0 }, soft: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: SUN }, haze: { value: HAZE }, city: { value: 0 }, soft: { value: 0 }, near: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `varying vec3 d; uniform vec3 sun, haze; uniform float city, land, soft; uniform sampler2D clouds, ridge;
+    fragmentShader: `varying vec3 d; uniform vec3 sun, haze; uniform float city, land, soft, near; uniform sampler2D clouds, ridge;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
@@ -117,17 +117,20 @@ export function makeSky(renderer: THREE.WebGLRenderer, land = 0) {
         float s=max(dot(v,sun),0.); c+=vec3(1.,.78,.46)*(pow(s,900.)*9.+pow(s,60.)*.35+pow(s,7.)*.3);
         if(city>.5 && v.y>=0.){ float a=atan(v.x,v.z)*5.5, id=floor(a), top=(.1+.16*h(vec2(id,3.)))*mix(1.,3.1,smoothstep(.35,.8,abs(v.x))); if(y<top){ vec2 w=vec2(fract(a)*7., y*46.); float win=step(.35,fract(w.x))*step(.45,fract(w.y)); c=mix(mix(vec3(.30,.22,.18),vec3(.30,.31,.35),h(vec2(id,9.))), vec3(.5,.57,.64), win*.5)*mix(.32,.85,smoothstep(0.,.45,y)); } }
         if(land>.5){ float e=y>.99 ? 1. : asin(y)/(land>1.5 ? .3926991 : .1963495); if(e<.996){ vec4 m=texture2D(ridge, vec2(atan(v.x,v.z)/6.2831853+.5, max(e,.004))); c=mix(c, mix(haze, m.rgb*m.rgb*1.8, smoothstep(-.02,.22,e)*.45+.5), m.a); } } // горы или холмы на горизонте, тоже сняты заранее
-        if(v.y<0.){ vec3 near=vec3(.11,.11,.12), far=land<.5 ? near : land<1.5 ? vec3(.1,.12,.06) : land<2.5 ? vec3(.2,.32,.4) : vec3(.15,.145,.13); // под машиной асфальт, дальше поле, озеро или песок
-          c=mix(land>1.5 && land<2.5 ? mix(vec3(.27,.4,.5), c, smoothstep(-.045,0.,v.y)) : land>.5 ? mix(haze, c, smoothstep(-.03,0.,v.y)) : haze*mix(1.,.35,city), mix(far, near, smoothstep(-.1,-.35,v.y)), smoothstep(0.,-.1,v.y)); }
+        if(near>.5 && land>.5 && abs(v.y)<.3){ vec2 q=normalize(v.xz); float t=.04+.1*n(q*7.+3.)+.06*n(q*31.)+.03*n(q*90.); c=mix(c, vec3(.05,.066,.032)*(.35+1.1*n(vec2(q.x-q.y,y)*70.)), smoothstep(t+.012,t-.012,y)*.94); } // деревья вокруг дороги видно только в отражениях на машинах
+        if(v.y<0.){ vec3 floor_=vec3(.11,.11,.12), far=land<.5 ? floor_ : land<1.5 ? vec3(.1,.12,.06) : land<2.5 ? vec3(.2,.32,.4) : vec3(.15,.145,.13); // под машиной асфальт, дальше поле, озеро или песок
+          c=mix(land>1.5 && land<2.5 ? mix(vec3(.27,.4,.5), c, smoothstep(-.045,0.,v.y)) : land>.5 ? mix(haze, c, smoothstep(-.03,0.,v.y)) : haze*mix(1.,.35,city), mix(far, floor_, smoothstep(-.1,-.35,v.y))*mix(1.,mix(1.,.45,smoothstep(-.3,-.9,v.y)),near), smoothstep(0.,mix(-.1,-.025,near),v.y)); }
         gl_FragColor=vec4(mix(c, vec3(dot(c,vec3(.3,.55,.15))), soft),1.); }`,
   });
   const s = new THREE.Scene(), box = new THREE.Mesh(new THREE.SphereGeometry(5, 48, 24), mat); s.add(box);
   const rt = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   new THREE.CubeCamera(0.1, 10, rt).update(renderer, s);
-  mat.uniforms.city.value = land ? 0 : 1; mat.uniforms.soft.value = 0.45; // свет от неба белее самого неба, иначе асфальт синий
+  mat.uniforms.city.value = land ? 0 : 1; mat.uniforms.near.value = 1;
+  const sharp = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); new THREE.CubeCamera(0.1, 10, sharp).update(renderer, s); mat.uniforms.near.value = 0;
+  mat.uniforms.soft.value = 0.45; // свет от неба белее самого неба, иначе асфальт синий
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromScene(s, 0, 0.1, 20).texture;
   pm.dispose(); mat.dispose(); box.geometry.dispose();
-  return { background: rt.texture, env };
+  return { background: rt.texture, shine: sharp.texture, env };
 }
 
 // Вдали вместо объёмного дерева его снимок: разницы не видно, а рисовать в десятки раз легче

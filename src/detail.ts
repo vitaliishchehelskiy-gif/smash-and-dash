@@ -6,14 +6,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 type Std = THREE.MeshStandardMaterial;
 const body = (o: THREE.Object3D) => !/^(wheel_|steering)/.test(o.name);
 /** Какие материалы округлять (кроме них — ничего, у решёток и так много треугольников) и сколько раз делить */
-const REFINE: Record<string, { mats: string[]; levels: number }> = {
+const REFINE: Record<string, { mats: string[]; levels: number; /** косинус угла, до которого грань сглаживается */ soft?: number }> = {
   car1: { mats: ['paint', 'glass', 'm1'], levels: 1 }, car2: { mats: ['paint', 'glass'], levels: 1 }, car3: { mats: ['paint', 'glass'], levels: 1 },
-  car4: { mats: ['paint', 'glass', 'm1', 'm4', 'm5'], levels: 1 }, car5: { mats: ['paint', 'glass', 'm4'], levels: 2 },
+  car4: { mats: ['paint', 'glass', 'm1', 'm4', 'm5'], levels: 1, soft: 0.8 }, car5: { mats: ['paint', 'glass', 'm4'], levels: 2, soft: 0.8 },
 };
 
 /** Делит треугольники и выгибает рёбра по нормалям. Меняет геометрию модели один раз при загрузке. */
 export function smoothBody(model: THREE.Object3D, id: string) {
-  const cfg = REFINE[id]; if (!cfg) return; model.updateMatrixWorld(true);
+  const cfg = REFINE[id], soft = cfg?.soft ?? 0.86; if (!cfg) return; model.updateMatrixWorld(true);
   const P: number[] = [], grid = new Map<number, number[]>(), cell = (a: number, b: number, c: number) => ((a + 2048) * 4096 + b + 2048) * 4096 + c + 2048, EPS = 0.0011, v = new THREE.Vector3(), n = new THREE.Vector3();
   const weld = (x: number, y: number, z: number) => { // близкие точки разных деталей считаем одной
     const a = Math.round(x / 0.004), b = Math.round(y / 0.004), c = Math.round(z / 0.004);
@@ -43,7 +43,7 @@ export function smoothBody(model: THREE.Object3D, id: string) {
     for (let j = 0; j < 3; j++) { at[t.p[j]].push(i * 3 + j); const a = norm(sub(t.p[(j + 1) % 3], t.p[j])), b = norm(sub(t.p[(j + 2) % 3], t.p[j])); ang[i].push(area < 1e-9 ? 0 : Math.acos(Math.max(-1, Math.min(1, dot(a, b)))) * Math.min(1, area * 400)); }
   });
   const fresh = tris.map((t, i) => t.p.map((p, j) => {
-    const s = [0, 0, 0]; for (const q of at[p]) { const k = (q / 3) | 0, c = q % 3, o = tris[k]; if (o.mat !== t.mat) continue; const d = dot(fn[i], fn[k]); if (d < 0.86 && !(d > 0.3 && dot(o.n[c], t.n[j]) > 0.985)) continue; for (let x = 0; x < 3; x++) s[x] += fn[k][x] * ang[k][c]; }
+    const s = [0, 0, 0]; for (const q of at[p]) { const k = (q / 3) | 0, c = q % 3, o = tris[k]; if (o.mat !== t.mat) continue; const d = dot(fn[i], fn[k]); if (d < soft && !(d > 0.3 && dot(o.n[c], t.n[j]) > 0.985)) continue; for (let x = 0; x < 3; x++) s[x] += fn[k][x] * ang[k][c]; }
     return Math.hypot(s[0], s[1], s[2]) > 1e-6 ? norm(s) : t.n[j];
   }));
   tris.forEach((t, i) => (t.n = fresh[i]));
@@ -143,6 +143,7 @@ export function paintMat(name: string) {
         vec4 vd = an.x > .66 ? vs : vt; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin < 5.5) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
       }
       diffuseColor.rgb = bc * mix(.55, 1.12, nv); float dust = smoothstep(.5, .12, vW.y) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .068, .06), dust);`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatF90 = .5; // под острым углом лак не должен выбеливать цвет\n')
       .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(2.6)); outgoingLight = mix(outgoingLight, totalDiffuse, dust * .8);\n#include <opaque_fragment>');
   };
   p.customProgramCacheKey = () => 'paint'; return p;
@@ -170,13 +171,13 @@ export function glassFx(m: THREE.Material) {
 function trimFx(m: Std, bright: number) {
   m.metalness = 1; m.roughness = 1; m.envMapIntensity = 1.15;
   inject(m, 'trim' + bright, (s) => {
-    s.fragmentShader = after(after(s.fragmentShader, 'map_fragment', `float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), chrome = smoothstep(.16, .42, hi) * smoothstep(.35, .12, (hi - lo) / (hi + .001)); diffuseColor.rgb = mix(diffuseColor.rgb * .8, vec3(${bright.toFixed(2)}), chrome * .8);`), 'metalnessmap_fragment', 'metalnessFactor = chrome; roughnessFactor = mix(.5, .13, chrome);')
+    s.fragmentShader = after(after(s.fragmentShader, 'map_fragment', `float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), chrome = smoothstep(.16, .42, hi) * smoothstep(.35, .12, (hi - lo) / (hi + .001)); float amber = smoothstep(.55, .8, (hi - lo) / (hi + .001)) * step(.25, hi); diffuseColor.rgb = mix(diffuseColor.rgb * .8, vec3(${bright.toFixed(2)}), chrome * .8); diffuseColor.rgb *= mix(1., .55, amber);`), 'metalnessmap_fragment', 'metalnessFactor = chrome; roughnessFactor = mix(mix(.5, .13, chrome), .12, amber);')
       .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(2.6));\n#include <opaque_fragment>');
   });
 }
 /** Фара или фонарь без текстуры: отражатель с гранями под рифлёным стеклом */
-function lampFx(m: Std, kind: 'head' | 'tail') {
-  m.metalness = kind === 'head' ? 0.9 : 0; m.roughness = 0.12; m.envMapIntensity = kind === 'head' ? 1 : 1.2;
+function lampFx(m: Std, kind: 'head' | 'tail' | 'led') {
+  m.metalness = kind === 'head' ? 0.9 : 0; m.roughness = 0.12; m.envMapIntensity = kind === 'head' ? 1 : kind === 'led' ? 0.35 : 1.2;
   inject(m, 'lamp' + kind, (s) => {
     s.vertexShader = 'attribute vec3 lamp; varying vec3 vL;\n' + after(s.vertexShader, 'begin_vertex', 'vL = lamp;');
     const f = 'varying vec3 vL;\n' + s.fragmentShader;
@@ -185,6 +186,8 @@ function lampFx(m: Std, kind: 'head' | 'tail') {
           float bulb = rd ? smoothstep(.26, .16, lr) : 0., rib = rd ? sin(la * 28.) * smoothstep(.2, .45, lr) : sin(vL.x * 40.);
           diffuseColor.rgb = mix(vec3(.62, .64, .66) * (.72 + .28 * rib), vec3(.9, .88, .8), bulb) * mix(1., .1, smoothstep(.84, .95, lr)) * mix(1., .45, smoothstep(.3, .22, lr) * (1. - bulb));`),
         'normal_fragment_maps', 'normal = normalize(normal + vec3(rib * .16, (rd ? cos(la * 14.) * .1 : 0.) + vL.y * .25, 0.));').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= rd ? bulb + .22 * smoothstep(.95, .3, lr) : 0.;')
+      : kind === 'led' ? after(f, 'map_fragment', `float cell = step(vL.z, 3.5), edge = max(abs(vL.x), abs(vL.y)), bar = cell * smoothstep(.5, .66, edge) * smoothstep(1., .9, edge); // светодиодная рамка в каждой секции, между ними тёмное стекло
+          diffuseColor.rgb = mix(vec3(.035, .002, .002), vec3(.3, .012, .01), bar);`).replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= mix(.05 + cell * .09, 1.7, bar);')
       : after(after(f, 'map_fragment', 'float rx = sin(vL.x * vL.z * 26.), ry = sin(vL.y * 9.); diffuseColor.rgb *= (.42 + .2 * rx * ry) * mix(1., .25, smoothstep(.86, 1., max(abs(vL.x), abs(vL.y))));'),
         'normal_fragment_maps', 'normal = normalize(normal + vec3(rx * .06, ry * .06, 0.));')).replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(2.6));\n#include <opaque_fragment>');
   });
@@ -199,17 +202,26 @@ export function trimMat(id: string, name: string, c: Std) {
   if (id === 'car4' && name === 'm13') { c.transparent = true; c.opacity = 0.06; c.color.set(0x0a0d10); c.metalness = 0; c.roughness = 0.04; c.depthWrite = false; return glassFx(c); } // прозрачный колпак фары
   if (id === 'car4' && name === 'm5' || name === 'm16') { c.metalness = 1; c.roughness = 0.2; c.color.setScalar(0.6); return; }
   if (name === 'exhaust') { c.color.setScalar(0.5); c.metalness = 1; c.roughness = 0.24; c.side = THREE.DoubleSide; return; }
-  if (id === 'car4' && /^m(1|9|15)$/.test(name)) { c.metalness = 0; c.roughness = 0.7; if (name === 'm9') c.color.setScalar(0.002); return; } // решётка
+  if (name === 'black') { c.map = null; c.color.setScalar(0.012); c.metalness = 0; c.roughness = 0.35; return; }
+  if (name === 'gloss') { c.color.setScalar(0.006); c.metalness = 0; c.roughness = 0.14; return; }
+  if (name === 'cap') { c.color.setScalar(0.1); c.metalness = 1; c.roughness = 0.3; return; }
+  if (name === 'engine') { c.color.setScalar(0.03); c.metalness = 0.4; c.roughness = 0.5; return; }
+  if (id === 'car4' && name === 'm6') { c.color.setScalar(0.006); c.metalness = 0; c.roughness = 0.16; return; }
+  if (id === 'car5' && name === 'm1') { c.color.setScalar(0.01); c.metalness = 0; c.roughness = 0.76; return; } // чёрный пластик: иначе соты на солнце становятся золотыми
+  if (id === 'car5' && name === 'm10') { c.color.setRGB(0.05, 0.002, 0.002); c.metalness = 0; c.roughness = 0.08; return; }
+  if (id === 'car4' && /^m(1|14)$/.test(name)) { c.color.setScalar(0.004); c.metalness = 0; c.roughness = 0.16; return; } // рамки стёкол — чёрный лак
+  if (id === 'car4' && name === 'm4') { c.color.setScalar(0.01); c.metalness = 0; c.roughness = 0.5; c.envMapIntensity = 0.6; return; }
+  if (id === 'car4' && /^m(9|15)$/.test(name)) { c.metalness = 0; c.roughness = 0.7; if (name === 'm9') c.color.setScalar(0.002); return; } // решётка
   if (id === 'car3' && name === 'm11') { c.metalness = 0.8; c.roughness = 0.3; return; }
   if (!c.map && lum(c.color) > 0.25) { c.metalness = 1; c.roughness = THREE.MathUtils.clamp(c.roughness, 0.14, 0.35); return; }
   c.metalness = 0; c.roughness = THREE.MathUtils.clamp(c.roughness, 0.34, 0.8);
 }
 /** Яркость стекла: габариты, стоп-сигнал, фары. Текстуры у моделей разной темноты */
-const LAMP: Record<string, [number, number, number]> = { car1: [0.4, 2.4, 1.1], car2: [0.1, 0.8, 1.6], car3: [0.8, 4, 1.6], car4: [0.32, 2.4, 0.9], car5: [0.25, 1.8, 1.3] };
+const LAMP: Record<string, [number, number, number]> = { car1: [0.4, 2.4, 1.1], car2: [0.1, 0.8, 1.6], car3: [0.8, 4, 1.6], car4: [0.32, 2.4, 0.6], car5: [0.25, 1.8, 1.3] };
 export function lampMat(id: string, name: string, c: Std) {
   const tail = name === 'taillights';
-  if (!c.map && id === 'car2') lampFx(c, tail ? 'tail' : 'head');
-  else { c.metalness = 0; c.roughness = 0.08; c.envMapIntensity = 1.2; }
+  if (!c.map && id === 'car2') lampFx(c, tail ? 'tail' : 'head'); else if (tail && id === 'car5') lampFx(c, 'led');
+  else { c.metalness = 0; c.roughness = 0.08; c.envMapIntensity = 1.2; if (c.map) inject(c, 'lampmap', (s) => { s.fragmentShader = after(s.fragmentShader, 'emissivemap_fragment', 'totalEmissiveRadiance *= smoothstep(.1, .5, max(emissiveColor.r, max(emissiveColor.g, emissiveColor.b))); // тёмные места фары не светят'); }); }
   if (tail && !c.map && id !== 'car2') c.color.setRGB(0.4, 0.008, 0.006); c.emissive.set(tail ? 0xff1408 : 0xfff4dc); c.emissiveMap = c.map;
   const [run, stop] = LAMP[id] ?? [0.5, 2, 1]; c.userData.run = run; c.userData.stop = stop; c.emissiveIntensity = tail ? run : (LAMP[id]?.[2] ?? 1);
 }
