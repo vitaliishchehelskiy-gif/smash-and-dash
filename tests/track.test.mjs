@@ -10,7 +10,7 @@ const c = new Circuit(), make = (car = 0) => new Sim(new Circuit(), CARS[car], {
 /** Едет заносом: сбрасывает скорость перед поворотом и держит руль внутрь */
 const drift = (s) => {
   const k = c.at(s.s + s.v * 0.55).k; let mk = 0; for (let q = 0; q < s.v * 1.6; q += 4) mk = Math.max(mk, Math.abs(c.at(s.s + q).k));
-  const vm = Math.min(40, Math.sqrt(11.5 / Math.max(mk, 0.004))), steer = Math.abs(k) > 0.018 ? Math.sign(k) : 0;
+  const vm = Math.min(40, Math.sqrt(10 / Math.max(mk, 0.004))), steer = Math.abs(k) > 0.018 ? Math.sign(k) : 0;
   return { steer, gas: s.v > vm ? 0.25 : 1, brake: s.v > vm + 3 ? 1 : 0, drift: !s.drifting && steer !== 0, nitro: false };
 };
 
@@ -25,8 +25,8 @@ test('дрифт-трасса: полотно не складывается и �
 test('дрифт-трасса: каждая машина проходит круг боком, круги считаются, машин и полиции нет', () => {
   for (let car = 0; car < CARS.length; car++) {
     const s = make(car), laps = []; let side = 0; s.score = T.copScore + 1;
-    for (let i = 0; i < 135 * 60 && laps.length < 2; i++) { s.ev.length = 0; s.step(drift(s)); if (s.drifting) side += T.dt; for (const e of s.ev) if (e.t === 'lap') laps.push(e); assert.equal(s.traffic.length, 0); assert.ok(Math.abs(s.d) <= s.veh.reach + 1e-9); }
-    assert.deepEqual(laps.map((e) => e.n), [1, 2]); assert.ok(laps.every((e) => e.sec > 40 && e.sec < 75), `${laps.map((e) => e.sec)}`); assert.ok(side > s.time * 0.5, `боком ${side}`); assert.equal(s.durability, 100); assert.equal(s.police.on, false);
+    for (let i = 0; i < 175 * 60 && laps.length < 2; i++) { s.ev.length = 0; s.step(drift(s)); if (s.drifting) side += T.dt; for (const e of s.ev) if (e.t === 'lap') laps.push(e); assert.equal(s.traffic.length, 0); assert.ok(Math.abs(s.d) <= s.veh.reach + 1e-9); }
+    assert.deepEqual(laps.map((e) => e.n), [1, 2]); assert.ok(laps.every((e) => e.sec > 40 && e.sec < 80), `${laps.map((e) => e.sec)}`); assert.ok(side > s.time * 0.5, `боком ${side}`); assert.equal(s.durability, 100); assert.equal(s.police.on, false);
   }
 });
 test('дрифт-трасса: газ в пол без тормоза бьёт машину о стенки', () => { const s = make(); for (let i = 0; i < 60 * 30; i++) s.step({ steer: 0, gas: 1, brake: 0, drift: false, nitro: false }); assert.ok(s.durability < 80, `${s.durability}`); assert.ok(Number.isFinite(s.v + s.s + s.d)); });

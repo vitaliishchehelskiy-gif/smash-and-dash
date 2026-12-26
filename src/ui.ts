@@ -4,6 +4,7 @@ import type { Drive } from './config.ts';
 import { ART, DEFS, WHEEL } from './controls.ts';
 import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item } from './parts.ts';
 import type { Save } from './save.ts';
+import { specs } from './vehicle.ts';
 
 const S = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = { gas: S('M8 2h7l1 13H8zM6 17h12v2H6zM10 5h3v1.500h-3zM10 8.500h3V10h-3zM10 12h3v1.500h-3z'), brake: S('M4 7h16v8H4zM10.500 1h3v5h-3zM7 9.500h2V13H7zM11 9.500h2V13h-2zM15 9.500h2V13h-2zM6 18h12v2H6z'), cam: S('M4 7h3.500l1.500-2.500h6L16.500 7H20a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 20 19H4a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 4 7zm8 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'), pause: S('M6 4h4v16H6zM14 4h4v16h-4z'), gear: S('M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.500h-4l-.4 2.500a7.500 7.500 0 0 0-1.700 1l-2.400-1-2 3.400 2 1.600a7.600 7.600 0 0 0 0 2l-2 1.600 2 3.400 2.400-1a7.500 7.500 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.500 7.500 0 0 0 1.700-1l2.400 1 2-3.400zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z'), left: S('M16 3 7 12l9 9 2.500-2.500L12 12l6.500-6.500z'), right: S('M8 3l9 9-9 9-2.500-2.500L12 12 5.500 5.500z'), nitro: S('M13 2 4 14h6l-1 8 9-12h-6z'), drift: S('M3 17c4 0 5-2 6-5s3-6 8-6V3l5 4.500L17 12V9c-3 0-4 1.500-5 4.500S9 20 3 20zM3 11c2 0 3-.8 3.600-2.500L8.800 10C7.800 12.500 6 14 3 14z') };
@@ -120,9 +121,10 @@ export class UI {
     const el = this.main.querySelector('input')!; el.addEventListener('input', () => { const v = cleanPlate(el.value); if (v !== el.value) el.value = v; on(v); });
   }
   garage(i: number, s: Save, tasks: TaskRow[]) {
-    const c = CARS[i], own = s.owned[c.id], up = own?.up ?? { handling: 0, nitro: 0, armor: 0 }, st = (k: Key, v: number, col: string) => `<div class="p"><small>${t(k)}</small>${bar(Math.round(v), 10, col)}</div>`;
+    const c = CARS[i], own = s.owned[c.id], up = own?.up ?? { handling: 0, nitro: 0, armor: 0 }, sp = specs(c), st = (k: Key, v: number, col: string) => `<div class="p"><small>${t(k)}</small>${bar(Math.round(v), 10, col)}</div>`;
     this.main.innerHTML = `<div class="gar"><div class="gl"><div class="name"><i>${c.cls}</i><b>${c.name[lang()]}</b></div>
-      <div class="stats">${st('speed', 5 + (c.speed - 1) * 57, '#37b6ff')}${st('handling', c.lat - 4 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
+      <div class="stats">${st('speed', 1 + (sp.top - 200) / 15, '#37b6ff')}${st('handling', (c.side - 1.1) * 14 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
+      <div class="p spec"><span style="display:block">${sp.hp} ${t('hp')} · ${sp.top} ${t('kmh')} · ${sp.t100.toFixed(1)} ${t('sec100')} · ${t(c.rear === 1 ? 'rwd' : c.rear ? 'awd' : 'fwd')}</span></div>
       <div class="sw">${c.colors.map((x, k) => `<button data-a="color:${k}" class="${own && own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`).join('')}</div>
       ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="p" style="padding:.7em 1em"><span style="display:block">${t('buyFirst')}</span></div>`}</div>
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>

@@ -25,7 +25,7 @@ export class Sim {
   /** секунды в движении */ moving = 0; private behindT = 1;
   veh: Vehicle; latAcc = 0; longAcc = 0;
   /** yaw — куда смотрит кузов относительно дороги, yawRate — скорость вращения, slip — угол между кузовом и направлением движения, wheelAngle — поворот передних колёс */
-  yaw = 0; yawRate = 0; slip = 0; rearSlide = 0; frontSlide = 0;
+  yaw = 0; yawRate = 0; slip = 0; rearSlide = 0; frontSlide = 0; /** буксуют или заблокированы передние колёса, 0..1 */ spinF = 0;
   drifting = false; driftSec = 0; driftPts = 0; private calm = 0;
   score = 0; chain = 0; chainT = 0; nitro = 0; nitroT = 0; durability = 100; invuln = 0;
   dead = false; over = false; deadT = 0; maxSpeed = 0; nearCount = 0;
@@ -49,7 +49,7 @@ export class Sim {
   /** Угол курса относительно дороги, рад (+ вправо) */
   get course() { const k = clamp((Math.abs(this.v) - 1) / 2, 0, 1); return k ? lerp(this.yaw, Math.atan(this.vd / this.v), k) : this.yaw; }
   /** Машина сразу едет с этой скоростью: колёса и передача под неё */
-  setSpeed(v: number) { this.v = this.veh.wheelV = v; this.veh.gear = Math.max(1, T.gears.findIndex((g) => v < g * this.top * 0.9) + 1) || T.gears.length; this.veh.hand = this.veh.delta = 0; }
+  setSpeed(v: number) { this.v = v; this.veh.match(v); }
   get top() { return this.veh.top; }
   get gas() { return this.veh.reverse ? 0 : this.veh.gas; }
   get brake() { return this.veh.brake; }
@@ -88,7 +88,7 @@ export class Sim {
     this.longAcc = lerp(this.longAcc, this.veh.ax, 0.3); this.latAcc = lerp(this.latAcc, this.veh.ay, 0.3);
     this.slip = this.yaw - this.course;
     const moving = clamp(Math.max(Math.abs(this.v), Math.abs(this.veh.wheelV)) / 5, 0, 1);
-    this.rearSlide = clamp((this.veh.rearQ - 1.15) * 0.45, 0, 1) * moving; this.frontSlide = clamp((this.veh.frontQ - 0.86) * 1.6, 0, 0.6) * moving;
+    this.rearSlide = clamp((this.veh.rearQ - 1.15) * 0.45, 0, 1) * moving; this.spinF = this.veh.spinF; this.frontSlide = Math.max(clamp((this.veh.frontQ - 0.86) * 1.6, 0, 0.6), this.spinF * 0.8) * moving;
 
     // Занос считается по самой машине: кузов едет боком
     const a = Math.abs(this.slip), side = this.veh.drifting && !this.dead && this.v > 5 && a > 0.14; this.calm = side ? 0 : this.calm + dt;
@@ -148,7 +148,7 @@ export class Sim {
       const heat = clamp(this.time / 80, 0, 1), calm = this.road.mountain, p = lerp(0.36, 0.62, heat) * (calm ? 0.6 : 1); // на серпантине машин меньше, занос просит места
       this.freeLane = clamp(this.freeLane + Math.floor(this.rng() * 3) - 1, 0, 3); // свободная полоса сдвигается не больше чем на одну
       for (let l = 0; l < 4; l++) if (l !== this.freeLane && this.rng() < p) this.make(l, this.nextRow + (this.rng() - 0.5) * 10);
-      this.nextRow += (lerp(46, 34, heat) + this.rng() * 14) * (calm ? 1.7 : 1);
+      this.nextRow += (lerp(54, 42, heat) + this.rng() * 16) * (calm ? 1.7 : 1);
     }
   }
   private moveTraffic(dt: number) {

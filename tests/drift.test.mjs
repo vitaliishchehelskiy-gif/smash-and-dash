@@ -5,7 +5,7 @@ import { CARS } from '../src/config.ts';
 
 /** Машина на широкой площадке: k — кривизна дороги */
 const pad = (car, k = 0, v = 22) => {
-  const veh = new Vehicle(car, 0), o = { v, vd: 0, yaw: 0, yawRate: 0, d: 0, s: 0 }; veh.reach = 60; veh.wheelV = v; veh.gas = 1; veh.gear = 3;
+  const veh = new Vehicle(car, 0), o = { v, vd: 0, yaw: 0, yawRate: 0, d: 0, s: 0 }; veh.reach = 60; veh.match(v); veh.gas = 1;
   const slip = () => Math.atan2(o.v * Math.sin(o.yaw) - o.vd * Math.cos(o.yaw), Math.hypot(o.v, o.vd));
   const go = (steer, sec, inp = {}) => { const a = []; for (let i = 0; i < Math.round(sec * 60); i++) { veh.step(o, { steer, gas: 1, brake: 0, drift: false, hand: false, nitro: false, dead: false, ...inp }, k, 1 / 60); a.push(slip()); } return a; };
   go(1, 0.3, { drift: true }); return { veh, o, slip, go };

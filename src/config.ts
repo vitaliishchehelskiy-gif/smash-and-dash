@@ -5,9 +5,7 @@ export const ROAD_HALF = 7;
 export const T = {
   dt: 1 / 60,
   speedStart: 100 / 3.6, speedEnd: 220 / 3.6, speedRampSec: 90,
-  topSpeed: 218 / 3.6,
-  roll: 0.13, nitroAccel: 9, // качение и толчок нитро, м/с²
-  gears: [0.27, 0.43, 0.61, 0.81, 1.06], shiftTime: 0.2, redline: 620, // скорость на отсечке в долях максимальной; обороты отсечки, рад/с
+  roll: 0.13, nitroAccel: 8, // качение и толчок нитро, м/с²
   lock: 0.68, // предельный поворот колёс, рад
   driftMinSpeed: 7,
   breakTime: [0.5, 1.15], // сколько секунд шины терпят полный газ с вывернутым рулём: на малой и на большой скорости
@@ -34,27 +32,51 @@ export const UPGRADES: UpgradeId[] = ['handling', 'nitro', 'armor'];
 export const UPGRADE_MAX = 5;
 export const upgradeCost = (level: number) => Math.round((500 * 1.5 ** level) / 10) * 10;
 
+export interface Motor { /** обороты в минуту и момент, Н·м */ curve: [number, number][]; idle: number; red: number; /** момент инерции, кг·м² */ inertia: number; /** какая часть тяги приходит с наддувом, то есть с задержкой */ turbo: number }
+export interface Gearbox { ratios: number[]; final: number; /** секунд без тяги при переключении */ shift: number; /** радиус колеса, м */ tyre: number }
 export interface CarDef {
   id: string; name: { ru: string; en: string }; cls: string; price: number;
-  /** множитель скорости, боковая скорость перестроения м/с, размах заноса, масса для столкновений */
-  speed: number; lat: number; slide: number; mass: number;
-  /** масса кг, сцепление шин вдоль и вбок, мощность на колёсах Вт, от центра масс до передней и задней оси м, высота центра масс м */
-  kg: number; mu: number; side: number; power: number; axles: [number, number]; cg: number;
+  /** боковая скорость перестроения м/с, размах заноса, масса для столкновений */
+  lat: number; slide: number; mass: number;
+  /** масса кг, сцепление шин вдоль и вбок, от центра масс до передней и задней оси м, высота центра масс м, как быстро слушается руля */
+  kg: number; mu: number; side: number; axles: [number, number]; cg: number; turn: number;
+  /** доля тяги на задних колёсах: 1 — задний привод, 0 — передний, между ними — полный */
+  rear: number;
+  /** сопротивление воздуха и прижим: сила в Н на (м/с)²; заводской ограничитель скорости м/с */
+  drag: number; lift: number; vmax?: number;
+  engine: Motor; box: Gearbox; /** тормоза: доля от сцепления шин; abs, tc — есть ли антиблокировка и антипробуксовка */ brakes: number; abs: boolean; tc: boolean;
+  /** подвеска: крен и клевок в градусах на 1 g, частота качания Гц, затухание */
+  susp: { roll: number; dive: number; hz: number; damp: number };
   half: [number, number]; // полуширина, полудлина
   eye: [number, number, number]; /** z камеры в портрете: впереди кромки крыши, чтобы она не закрывала дорогу */ pz: number; pitch: number; /** подробный салон */ cabin?: boolean; /** сдвиг салона под этот кузов */ fit?: { y: number; z: number };
   colors: string[]; metal: number;
 }
 
 export const CARS: CarDef[] = [
-  { id: 'car1', name: { ru: 'Громила', en: 'Bruiser' }, cls: 'C', price: 0, speed: 1, lat: 9.5, slide: 1.1, mass: 1.7, kg: 1700, mu: 1.12, side: 1.9, power: 350e3, axles: [1.38, 1.56], cg: 0.55,
+  { id: 'car1', name: { ru: 'Громила', en: 'Bruiser' }, cls: 'C', price: 0, lat: 8.6, slide: 1.12, mass: 1.7, kg: 1750, mu: 1.02, side: 1.24, axles: [1.38, 1.56], cg: 0.55, turn: 0.72,
+    // V8 на 7,2 литра, 375 сил; трёхступенчатый автомат, барабаны без ABS, мягкая подвеска
+    rear: 1, drag: 0.55, lift: 0, brakes: 0.86, abs: false, tc: false, susp: { roll: 6.6, dive: 3.6, hz: 1.25, damp: 0.34 },
+    engine: { curve: [[800, 430], [2000, 575], [3200, 650], [4000, 625], [4700, 562], [5300, 455], [5600, 380]], idle: 720, red: 5500, inertia: 0.24, turbo: 0 }, box: { ratios: [2.45, 1.45, 1], final: 3.23, shift: 0.32, tyre: 0.34 },
     half: [0.95, 2.6], eye: [0.34, 1.2, -0.06], pz: -0.08, pitch: 0.11, cabin: true, colors: ['#e8401c', '#1d2026', '#f2b705', '#1f6fd6', '#eef0f2', '#3f8f4a'], metal: 0.35 },
-  { id: 'car2', name: { ru: 'Кирпич', en: 'Brick' }, cls: 'B', price: 5000, speed: 1.03, lat: 10.2, slide: 1.2, mass: 1.2, kg: 1180, mu: 1.15, side: 2, power: 255e3, axles: [1.2, 1.28], cg: 0.52,
+  { id: 'car2', name: { ru: 'Кирпич', en: 'Brick' }, cls: 'B', price: 5000, lat: 9.4, slide: 1.2, mass: 1.2, kg: 1210, mu: 1.1, side: 1.36, axles: [1.2, 1.28], cg: 0.52, turn: 1,
+    // Рядная шестёрка на 3 литра, 286 сил; пятиступенчатая механика
+    rear: 1, drag: 0.44, lift: 0, brakes: 0.93, abs: true, tc: false, susp: { roll: 4.6, dive: 2.5, hz: 1.6, damp: 0.42 },
+    engine: { curve: [[800, 190], [2000, 262], [3000, 300], [3600, 320], [5000, 312], [6000, 300], [7000, 287], [7400, 245]], idle: 830, red: 7200, inertia: 0.16, turbo: 0 }, box: { ratios: [4.2, 2.49, 1.66, 1.24, 1], final: 3.23, shift: 0.24, tyre: 0.31 },
     half: [0.84, 2.15], eye: [0.34, 1.17, -0.17], pz: -0.17, pitch: 0.12, cabin: true, colors: ['#c9242b', '#eef0f2', '#23395d', '#1d2026', '#d9a520', '#2e7d6b'], metal: 0.35 },
-  { id: 'car3', name: { ru: 'Оса', en: 'Wasp' }, cls: 'A', price: 15000, speed: 1.07, lat: 11, slide: 0.95, mass: 1.3, kg: 1280, mu: 1.25, side: 2.2, power: 340e3, axles: [1.24, 1.22], cg: 0.46,
+  { id: 'car3', name: { ru: 'Оса', en: 'Wasp' }, cls: 'A', price: 15000, lat: 10.2, slide: 0.78, mass: 1.3, kg: 1290, mu: 1.25, side: 1.5, axles: [1.04, 1.54], cg: 0.46, turn: 1.25,
+    // Турбочетвёрка на 2 литра, 370 сил, передний привод; робот с двумя сцеплениями, гоночные пружины
+    rear: 0, drag: 0.5, lift: 0.25, brakes: 1, abs: true, tc: true, susp: { roll: 2.2, dive: 1.4, hz: 2.3, damp: 0.6 },
+    engine: { curve: [[900, 160], [2000, 340], [2700, 465], [3600, 485], [5000, 470], [6000, 432], [6900, 372]], idle: 900, red: 6800, inertia: 0.13, turbo: 0.42 }, box: { ratios: [3.46, 2.15, 1.46, 1.08, 0.86, 0.69], final: 3.94, shift: 0.09, tyre: 0.325 },
     half: [0.92, 2.17], eye: [0.35, 1.06, -0.13], pz: -0.13, pitch: 0.12, cabin: true, colors: ['#ffc400', '#12a37f', '#e8401c', '#7a3cff', '#eef0f2', '#1d2026'], metal: 0.4 },
-  { id: 'car4', name: { ru: 'Барон', en: 'Baron' }, cls: 'S', price: 40000, speed: 1.078, lat: 11.4, slide: 1, mass: 1.7, kg: 1900, mu: 1.28, side: 2.3, power: 440e3, axles: [1.42, 1.42], cg: 0.5,
+  { id: 'car4', name: { ru: 'Барон', en: 'Baron' }, cls: 'S', price: 40000, lat: 10.2, slide: 0.95, mass: 1.7, kg: 1950, mu: 1.2, side: 1.46, axles: [1.32, 1.6], cg: 0.5, turn: 0.95,
+    // V8 с двумя турбинами, 605 сил, полный привод; восьмиступенчатый автомат, ограничитель 280 км/ч
+    rear: 0.6, drag: 0.43, lift: 0.08, vmax: 280 / 3.6, brakes: 1, abs: true, tc: true, susp: { roll: 3, dive: 1.7, hz: 1.7, damp: 0.6 },
+    engine: { curve: [[800, 300], [1750, 700], [2500, 750], [4500, 735], [6100, 697], [6800, 610]], idle: 640, red: 6700, inertia: 0.26, turbo: 0.35 }, box: { ratios: [4.71, 3.14, 2.11, 1.67, 1.29, 1, 0.84, 0.67], final: 2.85, shift: 0.12, tyre: 0.35 },
     half: [0.93, 2.45], eye: [0.35, 1.20, -0.05], pz: -0.05, pitch: 0.12, cabin: true, fit: { y: 0.14, z: 0.08 }, colors: ['#eef0f2', '#5a6068', '#8a1f24', '#1d2026', '#23395d', '#2e7d6b'], metal: 0.45 },
-  { id: 'car5', name: { ru: 'Комета', en: 'Comet' }, cls: 'S+', price: 80000, speed: 1.087, lat: 11.8, slide: 0.9, mass: 1.4, kg: 1590, mu: 1.27, side: 2.6, power: 365e3, axles: [1.26, 1.44], cg: 0.43,
+  { id: 'car5', name: { ru: 'Комета', en: 'Comet' }, cls: 'S+', price: 80000, lat: 11, slide: 0.9, mass: 1.4, kg: 1595, mu: 1.3, side: 1.62, axles: [1.52, 1.13], cg: 0.43, turn: 1.35,
+    // V10 на 5,2 литра за сиденьями, 620 сил, полный привод; семиступенчатый робот
+    rear: 0.7, drag: 0.44, lift: 0.18, brakes: 1.05, abs: true, tc: true, susp: { roll: 2.3, dive: 1.3, hz: 2.1, damp: 0.66 },
+    engine: { curve: [[900, 260], [2500, 430], [4000, 505], [5500, 555], [6600, 580], [7600, 568], [8300, 532], [8900, 470]], idle: 950, red: 8700, inertia: 0.17, turbo: 0 }, box: { ratios: [3.13, 2.19, 1.63, 1.29, 1.03, 0.84, 0.68], final: 4.15, shift: 0.07, tyre: 0.345 },
     half: [0.95, 2.2], eye: [0.35, 1.11, 0.05], pz: 0.05, pitch: 0.12, cabin: true, fit: { y: 0.05, z: 0.18 }, colors: ['#ffc400', '#e8401c', '#1f6fd6', '#eef0f2', '#7a3cff', '#1d2026'], metal: 0.4 },
 ];
 

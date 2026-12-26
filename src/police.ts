@@ -64,7 +64,7 @@ export class Police {
     if (c.mode === 'ram' && !tail) { goal = sim.d - c.side * 0.5; rate = 5.6; }
     // Держится рядом с игроком: чем дальше отстал, тем сильнее жмёт
     const want = tail ? sim.s - hl - CL - (c.mode === 'ram' ? -1 : c.mode === 'back' ? 11 : 3) : sim.s + 0.5;
-    let v = sim.v + clamp((want - c.s) * 0.9, -13, 15); const top = Math.max(sim.top * 0.965, 40); v = clamp(v, -9, top);
+    let v = sim.v + clamp((want - c.s) * 0.9, -13, 15); const top = clamp(sim.top * 0.965, 40, 78); v = clamp(v, -9, top); // седан быстрее 280 км/ч не едет
     // Впереди попутка: объехать, не успел — затормозить, совсем не успел — авария
     for (const t of sim.traffic) {
       const gapS = t.s - c.s - CL - t.def.half[1], w = CW + t.def.half[0] + 0.25; if (gapS < -4 || gapS > Math.max(10, (c.v - t.v) * 1.5) || Math.abs(goal - t.d) > w && Math.abs(c.d - t.d) > w) continue;

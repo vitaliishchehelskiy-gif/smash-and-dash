@@ -68,7 +68,7 @@ function puffTexture() {
 const R = () => Math.random() - 0.5, v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), M = new THREE.Matrix4();
 
 export class Fx {
-  smokeP: Points; glow: Points; lines: THREE.LineSegments; private skid: THREE.Mesh; private si = 0; private last: THREE.Vector3[][] = [[], []]; private lp: Float32Array; private static SK = 700;
+  smokeP: Points; glow: Points; lines: THREE.LineSegments; private skid: THREE.Mesh; private si = 0; private last: THREE.Vector3[][] = [[], [], [], []]; private lp: Float32Array; private static SK = 700;
   glows: Glow[] = [];
   constructor(scene: THREE.Scene, camera: THREE.Camera) {
     this.smokeP = new Points(scene, 700, false); this.glow = new Points(scene, 700, true);
@@ -95,7 +95,7 @@ export class Fx {
     if (L.length) { if (L[0].distanceToSquared(a) < 0.25) return; const at = this.skid.geometry.attributes.position as THREE.BufferAttribute; [L[0], L[1], a, b].forEach((q, k) => at.setXYZ(this.si * 4 + k, q.x, q.y, q.z)); at.needsUpdate = true; this.si = (this.si + 1) % Fx.SK; }
     L[0] = a; L[1] = b;
   }
-  clear() { this.smokeP.clear(); this.glow.clear(); const a = this.skid.geometry.attributes.position as THREE.BufferAttribute; (a.array as Float32Array).fill(0); a.needsUpdate = true; this.last = [[], []]; }
+  clear() { this.smokeP.clear(); this.glow.clear(); const a = this.skid.geometry.attributes.position as THREE.BufferAttribute; (a.array as Float32Array).fill(0); a.needsUpdate = true; this.last = [[], [], [], []]; }
   update(dt: number, power: number, speed: number, glowOn: boolean) {
     this.smokeP.update(dt); this.glow.update(dt, glowOn ? this.glows : []);
     const m = this.lines.material as THREE.LineBasicMaterial; m.opacity += (power * 0.6 - m.opacity) * Math.min(1, dt * 8); this.lines.visible = m.opacity > 0.01;

@@ -54,7 +54,7 @@ h1{margin:0;font-size:2.3em;line-height:1;text-align:center;text-transform:upper
 .gar{position:absolute;inset:0}
 .gl{position:absolute;left:1.2em;top:1em;width:19.5em;display:flex;flex-direction:column;gap:.55em}
 .name{display:flex;align-items:center;gap:.4em}.name i{background:var(--green);padding:.05em .4em;font-size:2.4em;transform:skewX(var(--sk))}.name b{font-size:3em;line-height:1;text-transform:uppercase;text-shadow:0 3px 8px #0007}
-.stats{display:grid;grid-template-columns:1fr 1fr;gap:.45em}.stats .p{padding:.4em .7em}.stats small{font-size:.74em;color:#c3cada;display:block;margin-bottom:.35em}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:.45em}.stats .p{padding:.4em .7em}.spec{font-size:.78em;color:#dfe4ee;padding:.35em .8em;justify-self:start}.stats small{font-size:.74em;color:#c3cada;display:block;margin-bottom:.35em}
 .sw{display:flex;gap:.4em}.sw button{width:2.5em;height:2.1em;transform:skewX(var(--sk));box-shadow:inset 0 0 0 2px #0006}.sw button.on{box-shadow:0 0 0 3px #fff}
 .ups{display:grid;grid-template-columns:repeat(3,1fr);gap:.45em}.up{padding:.5em .6em;display:flex;flex-direction:column;gap:.45em}.up small{font-size:.66em;white-space:nowrap}.up .bar i{height:.4em}.ups .btn{padding:.5em .2em;font-size:.85em}
 .money{padding:.55em 1em;font-size:1.15em}.coin{display:inline-block;width:.85em;height:.85em;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff2a8,#ffc61a 45%,#c98600);vertical-align:-.08em;margin-right:.35em}

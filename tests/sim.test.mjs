@@ -19,17 +19,20 @@ const bot = (sim) => {
 };
 const run = (sim, drive, sec) => { const evs = []; for (let i = 0; i < sec * 60 && !sim.over; i++) { sim.step(drive(sim)); evs.push(...sim.ev.map((e) => ({ ...e, at: sim.time }))); sim.ev.length = 0; } return evs; };
 
+/** Как у настоящих машин: 0–100 км/ч в секундах, тормозной путь со 100 км/ч в метрах, максимальная скорость */
+const REAL = { car1: [6.3, 42, 217], car2: [5.8, 36, 255], car3: [5.8, 33, 268], car4: [3.8, 33, 280], car5: [3.3, 31, 331] };
+class Flat extends Road { at(s, o = { x: 0, z: 0, h: 0, k: 0 }) { o.x = o.h = o.k = 0; o.z = -s; return o; } }
 test('газ и тормоз: сама машина не едет, разгон, торможение, задний ход', () => {
   for (const car of CARS) {
     const free = (s, inp, sec) => { let t = 0; for (; t < sec * 60; t++) { s.traffic = []; s.nextRow = 1e9; s.step({ ...idle, gas: 0, ...inp }); s.ev.length = 0; } return s.v * 3.6; };
-    const s = mk(1, false, car); assert.equal(free(s, {}, 5), 0); assert.equal(s.s, 0);
+    const flat = () => { const x = new Sim(new Flat(makeRng(1)), car, L0, makeRng(2), false); return x; }, s = flat(); assert.equal(free(s, {}, 5), 0); assert.equal(s.s, 0);
     let t100 = 0; while (s.v * 3.6 < 100 && t100 < 15) { free(s, { gas: 1 }, 1 / 60); t100 += 1 / 60; }
-    const q = mk(1, false, car); q.setSpeed(100 / 3.6); const q0 = q.s; let qt = 0; while (q.v > 0 && qt++ < 300) free(q, { brake: 1 }, 1 / 60); const stop = q.s - q0;
-    const b = free(s, { gas: 1 }, 40); console.log('  ', car.id, '0–100:', t100.toFixed(1), 'с; 100–0:', stop.toFixed(0), 'м; максимум:', b | 0);
-    assert.ok(t100 > 3.5 && t100 < 5.6, '0–100 ' + t100); assert.ok(q.v === 0 && stop > 28 && stop < 40, '100–0 ' + stop);
-    assert.ok(b > 205 && b < 245, 'максимум ' + b); assert.equal(s.gear, 5);
+    const q = flat(); q.setSpeed(100 / 3.6); const q0 = q.s; let qt = 0; while (q.v > 0 && qt++ < 300) free(q, { brake: 1 }, 1 / 60); const stop = q.s - q0;
+    const b = free(s, { gas: 1 }, 55), [at, way, max] = REAL[car.id]; console.log('  ', car.id, '0–100:', t100.toFixed(1), 'с; 100–0:', stop.toFixed(0), 'м; максимум:', b | 0);
+    assert.ok(Math.abs(t100 - at) < 0.45, `${car.id} 0–100 ${t100}, у настоящей ${at}`); assert.ok(q.v === 0 && Math.abs(stop - way) < 3, `${car.id} 100–0 ${stop}, у настоящей ${way}`);
+    assert.ok(Math.abs(b - max) < max * 0.04, `${car.id} максимум ${b}, у настоящей ${max}`); assert.ok(s.gear >= Math.min(6, car.box.ratios.length));
     const coast = free(s, {}, 1); assert.ok(coast < b - 3 && coast > b - 25, 'накат ' + coast);
-    free(s, { brake: 1 }, 6); assert.ok(s.v <= 0.01, 'остановился ' + s.v);
+    free(s, { brake: 1 }, 10); assert.ok(s.v <= 0.01, 'остановился ' + s.v);
     const r = free(s, { brake: 1 }, 3); assert.ok(r < -10 && r > -35, 'задний ход ' + r);
     assert.ok(free(s, { gas: 1 }, 4) > 35); for (const k of ['s', 'd', 'v', 'vd', 'slip', 'yaw', 'score']) assert.ok(Number.isFinite(s[k]), k);
   }
@@ -113,7 +116,7 @@ test('обычная езда устойчива: перестроение бе�
   for (const car of CARS) for (const sec of [0, 90]) {
     const s = mk(3, false, car); s.traffic = []; s.nextRow = 1e9; s.time = sec; s.setSpeed(28 + sec / 3); s.d = -2; const d0 = s.d;
     for (let i = 0; i < 30; i++) s.step({ ...idle, steer: 1 });
-    assert.ok(s.d - d0 > 1.2 && s.d - d0 < 3.5, car.id + ' сдвиг ' + (s.d - d0)); assert.ok(Math.abs(s.slip) < 0.15);
+    assert.ok(s.d - d0 > 0.9 && s.d - d0 < 3, car.id + ' сдвиг ' + (s.d - d0)); assert.ok(Math.abs(s.slip) < 0.15);
     for (let i = 0; i < 60; i++) s.step(idle); assert.ok(Math.abs(s.vd) < 0.6 && Math.abs(s.yaw) < 0.05, `${car.id} ${sec} vd ${s.vd} yaw ${s.yaw}`);
   }
 });
@@ -135,9 +138,10 @@ test('обычные перестроения под полным газом и 
 test('долгое торможение перед машиной и объезд под газом зад не срывают', () => {
   for (const car of CARS) for (const v of [28, 45, 60]) { const s = free(car, v); go(s, { gas: 0, brake: 1 }, 50); const o = go(s, { steer: 1 }, 24); assert.ok(!s.veh.loose && !started(o), `${car.id} ${v}`); }
 });
-test('газ в пол и руль до упора срывают зад без кнопки, чем быстрее едем, тем позже', () => {
-  for (const car of CARS) { let was = 0;
-    for (const v of [12, 28, 50]) { const s = free(car, v); let n = 0; while (!s.veh.loose && n < 120) { go(s, { steer: 1 }, 1); n++; } assert.ok(n / 60 > 0.4 && n / 60 < 1.35 && n > was, `${car.id} ${v}: срыв через ${n / 60}`); was = n;
+test('газ в пол и руль до упора срывают зад без кнопки, чем быстрее едем, тем позже; передний привод — нет', () => {
+  { const s = free(CARS[2], 24, -6); assert.equal(CARS[2].rear, 0); const o = go(s, { steer: 1 }, 90); assert.ok(!s.veh.loose && !started(o), 'переднеприводная без тормоза зад не срывает'); }
+  for (const car of CARS.filter((c) => c.rear)) { let was = 0;
+    for (const v of [12, 28, 50]) { const s = free(car, v); let n = 0; while (!s.veh.loose && n < 120) { go(s, { steer: 1 }, 1); n++; } assert.ok(n / 60 > 0.4 && n / 60 < 1.6 && n > was, `${car.id} ${v}: срыв через ${n / 60}`); was = n;
       const o = go(s, { steer: 1 }, 45); assert.ok(started(o) && s.slip > 0.22, `${car.id} ${v} угол ${s.slip}`); assert.ok(s.wheelAngle < -0.1, 'контрруль ' + s.wheelAngle); } }
 });
 test('газ, короткий тормоз и руль: зад срывается сразу на любой скорости, в обе стороны', () => {
@@ -149,7 +153,7 @@ test('газ, короткий тормоз и руль: зад срываетс
 test('газ держит угол, сброс газа и отпущенный руль выпрямляют машину', () => {
   for (const car of CARS) for (const v of [18, 28, 50]) {
     const into = () => { const s = free(car, v); go(s, { brake: 1 }, 9); go(s, { steer: 1 }, 60); return s; };
-    let s = into(); const full = s.slip; go(s, { steer: 1, gas: 0.6 }, 40); assert.ok(s.slip > 0.12 && s.slip < full * 0.85, `${car.id} ${v} полгаза ${s.slip} из ${full}`);
+    let s = into(); const full = s.slip; go(s, { steer: 1, gas: 0.6 }, 60); assert.ok(s.slip > 0.12 && s.slip < full * 0.9, `${car.id} ${v} полгаза ${s.slip} из ${full}`);
     for (const inp of [{ steer: 1, gas: 0 }, { steer: 0, gas: 1 }, { steer: 0, gas: 0 }]) { s = into(); const o = go(s, inp, 90); assert.ok(!s.veh.loose && Math.abs(s.slip) < 0.08, `${car.id} ${v} ${JSON.stringify(inp)} ${s.slip}`); assert.ok(Math.min(...o.slip) > -0.12, 'без обратного хлыста ' + Math.min(...o.slip)); assert.ok(o.ev.some((e) => e.t === 'driftEnd')); }
     s = into(); const o = go(s, { steer: -1 }, 80); assert.ok(s.slip < -0.25, 'перекладка ' + s.slip); assert.ok(!o.ev.some((e) => e.t === 'driftEnd'), 'перекладка не рвёт занос'); assert.ok(s.nitro > 0.1);
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { CARS, DRIVE_MAX, PRESETS, T, TUNE, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
+import { CARS, DRIVE_MAX, PRESETS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
 import { inYT, sdk } from './sdk.ts';
 import { clock, lang as language, setLang, t } from './i18n.ts';
 import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
@@ -133,7 +133,7 @@ function startRun() {
   const seed = (Math.random() * 1e9) | 0, road = makeRoad(makeRng(seed), save.map);
   sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0, save.owned[save.car].set); newTasks(); runTasks = save.tasks.filter((x) => !road.lap || onTrack(x)).map((task) => ({ task, done: false })); sound.engine(save.car);
   world.setRoad(road, seed); view.repair(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best;
-  shake = 0; stand = 0; acc = 0; pitch = roll = 0; susp.pv = susp.rv = susp.y = susp.yv = 0; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
+  shake = 0; stand = 0; acc = 0; pitch = roll = heave = 0; sim.veh.susp.rough = ROUGH[save.map] ?? 0.004; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
   ui.close(); ui.hud(rows(true)); mode = 'run';
 }
 function pause() { if (mode !== 'run') return; mode = 'pause'; resetInput(); ui.pause(rows(true)); }
@@ -251,12 +251,13 @@ function drawCracks() {
 
 let garageRoad: Road = makeRoad(makeRng(4), 0);
 const F: Frame = { x: 0, z: 0, h: 0, k: 0 }, F2: Frame = { x: 0, z: 0, h: 0, k: 0 }, vel = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qRoot = new THREE.Quaternion(), qCam = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), right = new THREE.Vector3();
-let camYaw = 0, camSide = 0, fov = 70, shake = 0, stand = 0, acc = 0, last = 0, pitch = 0, roll = 0, bump = 0, smokeT = 0;
+let camYaw = 0, camSide = 0, fov = 70, shake = 0, stand = 0, acc = 0, last = 0, pitch = 0, roll = 0, heave = 0, smokeT = 0;
 let gasWas = 0, popT = 0;
 let hintT = 0, hintK: string | null = null;
 const steerView = { v: 0 };
 // Подвеска: кузов — груз на пружинах, поэтому кренится с запаздыванием и раскачивается
-const susp = { pv: 0, rv: 0, y: 0, yv: 0 };
+/** Неровность дороги, м: город, просёлок, серпантин, трасса */
+const ROUGH = [0.004, 0.008, 0.006, 0.0025];
 let chaseReady = false, chaseYaw = 0, chaseDist = 6, chaseD = 0;
 
 /** Ставит модель на дорогу; heading — курс относительно оси */
@@ -278,14 +279,14 @@ function events() {
   for (const e of sim.ev) switch (e.t) {
     case 'near': ui.pop(`${t('near')} +${e.points}`); ui.flash('#fff'); sound.near(e.chain); break;
     case 'hit': {
-      sound.hit(e.front); buzz(e.front ? 70 : 35); ui.flash('#ff3a20'); ui.pop(t('hit'), 'r'); shake = Math.max(shake, e.front ? 1 : 0.6); pitch += e.front ? 0.09 : 0.02; roll += e.side * 0.05;
+      sound.hit(e.front); buzz(e.front ? 70 : 35); ui.flash('#ff3a20'); ui.pop(t('hit'), 'r'); shake = Math.max(shake, e.front ? 1 : 0.6); sim.veh.susp.pv += e.front ? 1 : 0.2; sim.veh.susp.rv += e.side * 0.7;
       v1.set(e.side * -0.8, 0.5, e.front ? view.def.half[1] : 0.4).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 34);
       view.detach(e.from, e.to, vel);
       if (e.to > e.from) { crackLevel = Math.min(e.to, 3); drawCracks(); if (save.runs === 0 && e.from === 0) hint('hintWreck', 2.2); }
       break;
     }
     case 'scrape': sound.scrape(); shake = Math.max(shake, 0.25); v1.set(-e.side * 0.95, 0.3, 1).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 14); break;
-    case 'shift': sound.shift(); susp.pv += 0.12; break;
+    case 'shift': sound.shift(); break;
     case 'nitro': sound.nitro(); buzz(40); ui.flash('#39b8ff'); if (hintK === 'hintNitro') hint(null); break;
     case 'nitroFull': sound.full(); if (save.runs === 0 && sim.time < 25) hint('hintNitro', 4); break;
     case 'driftEnd': if (e.points > 20) ui.pop(`${t('driftPts')} +${e.points}`, 'b'); break;
@@ -320,19 +321,19 @@ function drawRun(dt: number, active: boolean) {
   place(view.root, S, D, sim.yaw + (sim.yawRate - (f.k * sim.v) / near) * ah);
   // Руль и колёса показывают настоящий угол из физики, в заносе это контрруление
   steerView.v += (clamp(sim.wheelAngle * 2.6, -2.4, 2.4) - steerView.v) * Math.min(1, dt * 14);
-  view.setSteer(steerView.v, sim.wheelAngle); if (active) view.roll(sim.v * dt, sim.veh.wheelV * dt);
-  const inside = save.cam === 1 ? 0.55 : 1, st = Math.min(dt, 0.05), sway = TUNE.sway[save.owned[def.id]?.set.susp ?? 2];
-  susp.pv += ((clamp(-sim.longAcc * 0.0056 * sway, -0.075, 0.085) - pitch) * 90 - susp.pv * 9) * st; pitch += susp.pv * st;
-  susp.rv += ((clamp(-sim.latAcc * 0.0082 * sway, -0.14, 0.14) - roll) * 80 - susp.rv * 7) * st; roll += susp.rv * st;
-  bump += dt * sim.v; const road = Math.sin(bump * 0.9) * 0.5 + Math.sin(bump * 2.3) * 0.3 + Math.sin(bump * 0.21) * 0.6;
-  susp.yv += ((road * 0.009 - susp.y) * 160 - susp.yv * 11) * st; susp.y += susp.yv * st;
-  view.chassis.rotation.set(pitch * inside, 0, roll * inside); view.chassis.position.y = susp.y + view.drop;
+  view.setSteer(steerView.v, sim.wheelAngle); if (active) view.roll(sim.veh.frontV * dt, sim.veh.wheelV * dt);
+  // Кузов качается на пружинах из физики
+  const inside = save.cam === 1 ? 0.55 : 1, body = sim.veh.susp; pitch = body.pitch + body.pv * ah; roll = body.roll + body.rv * ah; heave = body.heave + body.hv * ah;
+  view.chassis.rotation.set(pitch * inside, 0, roll * inside); view.chassis.position.y = heave + view.drop;
   view.root.updateMatrixWorld(true);
   const h = f.h + sim.course; vel.set(Math.sin(h) * sim.v, 0, -Math.cos(h) * sim.v); right.set(Math.cos(h + slip), 0, Math.sin(h + slip));
   view.update(active ? dt : 0, vel);
   // Дым и следы
   const sliding = !sim.dead && sim.rearSlide > 0.12; smokeT += active ? dt : 0;
-  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.half[1] * 0.56).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 2; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
+  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.axles[1]).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 2; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
+  // Передний и полный привод буксуют и передними, без ABS они же блокируются при торможении
+  const front = !sim.dead && sim.spinF > 0.25 && Math.abs(sim.v) + Math.abs(sim.veh.frontV) > 3;
+  for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, def.axles[0]).applyMatrix4(view.root.matrixWorld); fx.mark(i + 2, v1, right, front); if (front && smokeT > 0.028) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(sim.spinF * 0.6, 0.2, 0.6), view.smoke ? glowColor(view.smoke) : undefined); }
   if (sim.stage >= 3 && smokeT > 0.03) { v1.set((Math.random() - 0.5) * 0.7, 0.85, def.half[1] * 0.62).applyMatrix4(view.root.matrixWorld); fx.smoke(v1, v2.copy(vel).multiplyScalar(0.8), true, save.cam === 1 ? 0.32 : 0.5); if (Math.random() < 0.12) fx.sparks(v1, vel, 3); }
   if (smokeT > 0.03) smokeT = 0;
   // Трафик и свечение огней
@@ -377,7 +378,7 @@ function chase(dt: number, h: number, slip: number, sh: number, d: number) {
   chaseYaw += (yaw - chaseYaw) * Math.min(1, dt * 7); chaseDist += (dist - chaseDist) * Math.min(1, dt * 3);
   const p = view.root.position, sx = Math.sin(chaseYaw), sz = -Math.cos(chaseYaw), n = performance.now();
   // Цель чуть впереди машины; при повороте кузов смещается в кадре
-  camera.position.set(p.x + lx - sx * chaseDist, lerp(1.95, 2.9, portrait) + susp.y * 0.5 + Math.sin(n * 0.09) * 0.07 * sh, p.z + lz - sz * chaseDist); camera.up.set(Math.cos(chaseYaw) * roll * 0.25, 1, Math.sin(chaseYaw) * roll * 0.25);
+  camera.position.set(p.x + lx - sx * chaseDist, lerp(1.95, 2.9, portrait) + heave * 0.5 + Math.sin(n * 0.09) * 0.07 * sh, p.z + lz - sz * chaseDist); camera.up.set(Math.cos(chaseYaw) * roll * 0.25, 1, Math.sin(chaseYaw) * roll * 0.25);
   camera.lookAt(p.x + lx + sx * 5, lerp(0.95, 0.7, portrait) + Math.sin(n * 0.07) * 0.06 * sh, p.z + lz + sz * 5); camera.up.set(0, 1, 0);
   const want = lerp(58, 72, portrait) + sp * 8 + nit * 11; fov += (want - fov) * Math.min(1, dt * 5); camera.fov = fov; camera.updateProjectionMatrix();
 }
