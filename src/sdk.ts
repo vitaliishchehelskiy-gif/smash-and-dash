@@ -1,4 +1,5 @@
-/** Обёртка над YouTube Playables SDK. Вне YouTube игра работает с localStorage и без рекламы. */
+import { demoAd } from './demo-ad.ts';
+/** Обёртка над YouTube Playables SDK. Вне YouTube игра работает с localStorage, вместо рекламы за награду — заглушка. */
 interface YT {
   IN_PLAYABLES_ENV: boolean;
   game: { firstFrameReady(): void; gameReady(): void; loadData(): Promise<string>; saveData(d: string): Promise<void> };
@@ -40,7 +41,7 @@ export const sdk = {
   /** true — награда заработана; false — не заработана или реклама не загрузилась */
   async rewarded(id: string): Promise<boolean> {
     if (inYT) { try { return await yt!.ads.requestRewardedAd(id); } catch { return false; } }
-    return import.meta.env.DEV && new URLSearchParams(location.search).has('fakeads');
+    return import.meta.env.DEV && new URLSearchParams(location.search).has('fakeads') ? true : demoAd();
   },
   async interstitial() { if (inYT) { try { await yt!.ads.requestInterstitialAd(); } catch { /* продолжаем без рекламы */ } } },
   warn: () => guard(() => yt?.health.logWarning()),

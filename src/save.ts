@@ -1,13 +1,14 @@
 import { CARS, DRIVE, DRIVE_MAX, UPGRADE_MAX, type Drive } from './config.ts';
 import { CATS, cleanPlate, EXTRA, GONE, type Setup } from './parts.ts';
+import { GIFTS, type Gift } from './offers.ts';
 import { sdk } from './sdk.ts';
 import { clean, type Task } from './tasks.ts';
 export interface CarSave { up: { handling: number; nitro: number; armor: number }; color: number; /** тюнинг: товар и цвет по разделам, номер */ tune: Setup; /** настройка под стиль езды */ set: Drive }
-export interface Save { v: 1; best: number; coins: number; runs: number; car: string; owned: Record<string, CarSave>; /** −1 минимальная … 2 высокая */ quality: number; autoQ: boolean; /** сколько запусков не пробовать графику выше: она уже тормозила */ hold: number; shake: boolean; cam: 1 | 3; /** руль на экране: 0 — баранка, 1 — стрелки */ pad: 0 | 1; vib: boolean; /** карта: 0 — город, 1 — за городом, 2 — серпантин, 3 — дрифт-трасса */ map: 0 | 1 | 2 | 3; /** лучший круг дрифт-трассы, мс; 0 — ещё нет */ lap: number; /** купленный тюнинг: 'раздел:товар' */ parts: string[]; /** активные задания и сколько выполнено за всё время */ tasks: Task[]; done: number; /** сделано за всё время, для открытия машин: обгоны впритирку, очки в заносах, побеги от полиции */ sum: Sum }
+export interface Save { v: 1; best: number; coins: number; runs: number; car: string; owned: Record<string, CarSave>; /** −1 минимальная … 2 высокая */ quality: number; autoQ: boolean; /** сколько запусков не пробовать графику выше: она уже тормозила */ hold: number; shake: boolean; cam: 1 | 3; /** руль на экране: 0 — баранка, 1 — стрелки */ pad: 0 | 1; vib: boolean; /** карта: 0 — город, 1 — за городом, 2 — серпантин, 3 — дрифт-трасса */ map: 0 | 1 | 2 | 3; /** лучший круг дрифт-трассы, мс; 0 — ещё нет */ lap: number; /** купленный тюнинг: 'раздел:товар' */ parts: string[]; /** активные задания и сколько выполнено за всё время */ tasks: Task[]; done: number; /** сделано за всё время, для открытия машин: обгоны впритирку, очки в заносах, побеги от полиции */ sum: Sum; /** подарки за рекламу */ gift: Gift }
 export interface Sum { near: number; slide: number; flee: number }
-export const fresh = (): Save => ({ v: 1, best: 0, coins: 0, runs: 0, car: CARS[0].id, owned: { [CARS[0].id]: newCar() }, quality: 2, autoQ: true, hold: 0, shake: true, cam: 1, pad: 0, vib: true, map: 0, lap: 0, parts: [], tasks: [], done: 0, sum: { near: 0, slide: 0, flee: 0 } });
-/** Игра с нуля: пропадают машины, монеты и рекорды, остаются настройки и выбранная карта */
-export const restart = ({ quality, autoQ, shake, cam, pad, vib, map }: Save): Save => ({ ...fresh(), quality, autoQ, shake, cam, pad, vib, map });
+export const fresh = (): Save => ({ v: 1, best: 0, coins: 0, runs: 0, car: CARS[0].id, owned: { [CARS[0].id]: newCar() }, quality: 2, autoQ: true, hold: 0, shake: true, cam: 1, pad: 0, vib: true, map: 0, lap: 0, parts: [], tasks: [], done: 0, sum: { near: 0, slide: 0, flee: 0 }, gift: { day: 0, n: 0 } });
+/** Игра с нуля: пропадают машины, монеты и рекорды, остаются настройки, выбранная карта и счёт подарков за день */
+export const restart = ({ quality, autoQ, shake, cam, pad, vib, map, gift }: Save): Save => ({ ...fresh(), quality, autoQ, shake, cam, pad, vib, map, gift });
 export const newCar = (): CarSave => ({ up: { handling: 0, nitro: 0, armor: 0 }, color: 0, tune: { t: {}, c: {}, plate: '' }, set: { ...DRIVE } });
 const n = (x: unknown, max = 1e12) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(max, Math.max(0, Math.floor(x))) : 0);
 const drive = (x: any): Drive => { const r = { ...DRIVE }; for (const k of ['lock', 'susp', 'tyre'] as const) if (typeof x?.[k] === 'number') r[k] = n(x[k], DRIVE_MAX[k]); return r; };
@@ -26,7 +27,7 @@ export function parse(raw: string): Save {
     s.parts = CATS.flatMap((c) => c.items.map((i) => c.id + ':' + i.id)).filter((k) => had.has(k));
     for (const k in GONE) if (had.has(k)) s.coins += GONE[k];
     for (const c of CARS) { const q = o.owned?.[c.id]; if (q) s.owned[c.id] = { up: { handling: n(q.up?.handling, UPGRADE_MAX), nitro: n(q.up?.nitro, UPGRADE_MAX), armor: n(q.up?.armor, UPGRADE_MAX) }, color: n(q.color, c.colors.length + EXTRA.length - 1), tune: setup(q, s.parts), set: drive(q.set) }; }
-    s.tasks = clean(o.tasks); s.done = n(o.done); for (const k of ['near', 'slide', 'flee'] as const) s.sum[k] = n(o.sum?.[k]);
+    s.tasks = clean(o.tasks); s.done = n(o.done); for (const k of ['near', 'slide', 'flee'] as const) s.sum[k] = n(o.sum?.[k]); s.gift = { day: n(o.gift?.day), n: n(o.gift?.n, GIFTS.length) };
     if (s.owned[o.car]) s.car = o.car;
   } catch { /* пустое сохранение */ }
   return s;

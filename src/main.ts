@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { CARS, DRIVE_MAX, PRESETS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
 import { sdk } from './sdk.ts';
-import { clock, lang as language, setLang, t } from './i18n.ts';
+import { clock, lang as language, num, setLang, t } from './i18n.ts';
 import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
 import { newCar, parse, restart, store, type Save, type Sum } from './save.ts';
 import { award, goalRows, nextCar } from './unlock.ts';
@@ -20,6 +20,7 @@ import { shine } from './lamps.ts';
 import { Sound } from './audio.ts';
 import { UI, type TaskRow } from './ui.ts';
 import { label, met, onTrack, part, payOf, refill, type Task } from './tasks.ts';
+import { giftOf, giftTaken } from './offers.ts';
 import { pedal, TouchWheel } from './controls.ts';
 import { Post } from './post.ts';
 
@@ -30,7 +31,9 @@ const canvas = $<HTMLCanvasElement>('view'), cracks = $<HTMLCanvasElement>('crac
 let save: Save = parse('');
 let mode: Mode = 'load', held = false; // held — YouTube попросил остановиться
 let sim: Sim, view: CarView;
-let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' | 'wipe' = 'none';
+let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' | 'wipe' | 'short' = 'none';
+/** Чужая машина на один заезд, взятая за рекламу; пусто — едем на своей */
+let ride = '';
 let recordBefore = 0;
 /** Задания этого заезда; выполненное остаётся в списке до конца, в сохранении его уже сменило новое */
 let runTasks: { task: Task; done: boolean }[] = [];
@@ -132,8 +135,8 @@ async function openTab(c: Cat) { await toMenu(); tune = c; const id = mine().tun
 async function toMenu() { setting = false; tune = ''; tryId = ''; fx.clear(); await setCar(CARS[gIndex].id); ui.tuning(CARS[gIndex].id, save); }
 function setPlate(text: string) { const o = mine(); if (!o || tune !== 'plate') return; o.tune.plate = cleanPlate(text).trim(); store(save); view.tune(o.tune, o.color, view.rim); }
 function startRun() {
-  const seed = (Math.random() * 1e9) | 0, road = makeRoad(makeRng(seed), save.map);
-  sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0, save.owned[save.car].set); newTasks(); runTasks = save.tasks.filter((x) => !road.lap || onTrack(x)).map((task) => ({ task, done: false })); sound.engine(save.car);
+  const seed = (Math.random() * 1e9) | 0, road = makeRoad(makeRng(seed), save.map), id = ride || save.car, own = save.owned[id] ?? newCar();
+  sim = new Sim(road, carDef(id), own.up, makeRng(seed + 7), save.runs === 0, own.set); newTasks(); runTasks = save.tasks.filter((x) => !road.lap || onTrack(x)).map((task) => ({ task, done: false })); sound.engine(id);
   world.setRoad(road, seed); view.repair(); view.ready(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best; sumWas = { ...save.sum }; won = [];
   shake = 0; stand = 0; acc = 0; pitch = roll = heave = 0; sim.veh.susp.rough = ROUGH[save.map] ?? 0.004; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
   ui.close(); ui.hud(rows(true)); mode = 'run';
@@ -149,9 +152,9 @@ function settle() {
   if (total > save.best) { save.best = total; sdk.score(total); }
   store(save);
 }
-function finish() { mode = 'result'; resetInput(); settle(); showResult(); }
-const showResult = () => ui.result({ score: sim.score, best: Math.max(recordBefore, save.best), record: Math.floor(sim.score) > recordBefore, coins: banked + bonus, passes: sim.nearCount, top: sim.maxSpeed * 3.6, canContinue: !revived, canDouble: !bonus, busted: sim.busted, tasks: rows(true), won, next: nextCar(save), goals: goalRows(nextCar(save), save) });
-async function toGarage() { newTasks(); store(save); mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); const id = won.at(-1); if (id) { save.car = id; ui.toast('newCar', ': ' + carDef(id).name[language()]); } won = []; gIndex = CARS.findIndex((c) => c.id === save.car); await showCar(0); }
+function finish() { mode = 'result'; resetInput(); hint(null); settle(); ui.spin(); showResult(); }
+const showResult = () => ui.result({ score: sim.score, best: Math.max(recordBefore, save.best), record: Math.floor(sim.score) > recordBefore, coins: banked + bonus, passes: sim.nearCount, top: sim.maxSpeed * 3.6, canContinue: !revived, canMult: !bonus, ride, busted: sim.busted, tasks: rows(true), won, next: ride && !save.owned[ride] ? ride : nextCar(save), goals: goalRows(ride && !save.owned[ride] ? ride : nextCar(save), save) });
+async function toGarage() { const shown = ride; ride = ''; newTasks(); store(save); mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); const id = won.at(-1); if (id) { save.car = id; ui.toast('newCar', ': ' + carDef(id).name[language()]); } won = []; gIndex = CARS.findIndex((c) => c.id === (id || shown || save.car)); await showCar(0); }
 /** Открыта страница «Настройка» */
 let setting = false;
 let carReq = 0;
@@ -164,7 +167,12 @@ async function showCar(step: number) {
 }
 /** Межстраничная реклама: после заезда, не чаще 1 раза в 3 заезда и не после первого */
 async function betweenRuns() { runsSinceAd++; if (save.runs > 1 && runsSinceAd >= 3) { runsSinceAd = 0; await sdk.interstitial(); } }
-async function ad(id: string, ok: () => void) { const won = await sdk.rewarded(id); if (won) ok(); else ui.toast('adFail'); }
+async function ad(id: string, ok: () => void) { const won = await sdk.rewarded(id); if (!won) return ui.toast('adFail'); runsSinceAd = 0; ok(); } // после ролика за награду обычная реклама подождёт
+/** Рисует гараж или открытую страницу тюнинга заново: изменились монеты */
+async function redraw() { if (setting) ui.setup(CARS[gIndex].id, save); else if (tune === 'plate') ui.plate(save, view.def.id, setPlate); else if (tune) await fitItem(tryId); else if (tune === '') ui.tuning(CARS[gIndex].id, save); else ui.garage(gIndex, save, rows(false)); }
+/** Не хватает монет: вместо отказа предлагает подарок, а у закрытой машины — и поездку. need — цена */
+let need = 0;
+function shortOf(price: number) { need = price; sound.deny(); const car = CARS[gIndex], more = price - save.coins, free = tune === null && !save.owned[car.id] ? car.id : ''; if (!giftOf(save.gift).pay && !free) { ui.toast('noCoins'); return; } dialog = 'short'; ui.short(more, save, free); }
 
 async function action(a: string) {
   if (adBusy) return; const [k, v] = a.split(':'); sound.click(); adBusy = true;
@@ -172,16 +180,18 @@ async function action(a: string) {
     switch (k) {
       case 'pause': pause(); break;
       case 'resume': ui.close(); mode = 'run'; last = performance.now(); break;
-      case 'again': await betweenRuns(); await setCar(save.car); startRun(); break;
+      case 'again': await betweenRuns(); ride = ''; await setCar(save.car); startRun(); break;
       case 'garage': if (mode === 'pause') settle(); else if (mode === 'result') await betweenRuns(); await toGarage(); break;
-      case 'start': { if (dialog === 'maps') back(); const id = CARS[gIndex].id; if (!save.owned[id]) break; await setCar(id); save.car = id; store(save); startRun(); break; }
+      case 'start': { if (dialog === 'maps') back(); const id = CARS[gIndex].id; if (!save.owned[id]) break; ride = ''; await setCar(id); save.car = id; store(save); startRun(); break; }
       case 'continue': await ad('continue-run', () => { revived = true; sim.revive(); ui.close(); crackLevel = 2; drawCracks(); mode = 'run'; last = performance.now(); }); break;
-      case 'double': await ad('double-coins', () => { bonus = banked; save.coins += bonus; store(save); sound.buy(); showResult(); }); break;
+      case 'mult': { const k = ui.stop(); if (bonus || k < 2) break; await ad('multiply-coins', () => { bonus = banked * (k - 1); save.coins += bonus; store(save); sound.buy(); showResult(); }); break; }
+      case 'gift': { const g = giftOf(save.gift); if (mode !== 'garage' || !g.pay) break; let got = false; await ad('daily-gift', () => { got = true; save.gift = giftTaken(save.gift); save.coins += g.pay; store(save); sound.buy(); ui.toast('gotCoins', ': ' + num(g.pay)); }); if (!got) break; await redraw(); if (dialog === 'short') { if (save.coins >= need) back(); else shortOf(need); } break; }
+      case 'ride': { const id = CARS[gIndex].id; if (mode !== 'garage' || save.owned[id]) break; await ad('test-drive', () => { ride = id; }); if (!ride) break; if (dialog === 'short') back(); await setCar(id); startRun(); break; }
       case 'prev': await showCar(-1); break;
       case 'next': await showCar(1); break;
       case 'color': { const id = CARS[gIndex].id, o = save.owned[id]; if (!o) { view.setColor(+v); break; } o.color = +v; store(save); if (tune !== null) await fitItem(tryId); else { view.tune(o.tune, o.color, view.rim); ui.garage(gIndex, save, rows(false)); } break; }
-      case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
-      case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
+      case 'up': { const o = save.owned[CARS[gIndex].id], u = v as UpgradeId, c = upgradeCost(o.up[u]); if (o.up[u] >= UPGRADE_MAX) break; if (save.coins < c) { shortOf(c); break; } save.coins -= c; o.up[u]++; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
+      case 'buy': { const c = CARS[gIndex]; if (save.coins < c.price) { shortOf(c.price); break; } save.coins -= c.price; save.owned[c.id] = newCar(); save.car = c.id; store(save); sound.buy(); ui.garage(gIndex, save, rows(false)); break; }
       case 'map': save.map = v === '1' ? 1 : v === '2' ? 2 : v === '3' ? 3 : 0; store(save); ui.maps(save, !!save.owned[CARS[gIndex].id]); break; // сама карта строится, когда выбор закрыт
       case 'maps': if (mode === 'garage' && tune === null) { dialog = 'maps'; mapWas = save.map; ui.maps(save, !!save.owned[CARS[gIndex].id]); } break;
       case 'tune': if (mine()) await toMenu(); break;
@@ -193,7 +203,7 @@ async function action(a: string) {
       case 'tab': if (tune === '' && CATS.some((c) => c.id === v)) await openTab(v as Cat); break;
       case 'item': if (tune) void fitItem(v ?? ''); break; // диски догружаются в фоне, «Купить» работает сразу
       case 'itemcolor': { const o = mine(); if (!tune || !o) break; o.tune.c[tune] = +v; store(save); await fitItem(tryId); break; }
-      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); void fitItem(r.id); break; }
+      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { shortOf(r.price); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); void fitItem(r.id); break; }
       case 'platereset': setPlate(''); ui.plate(save, view.def.id, setPlate); break;
       case 'tuneback': if (tune || setting) await toMenu(); else { tune = null; ui.garage(gIndex, save, rows(false)); } break;
       case 'settings': settingsFrom = mode; dialog = 'settings'; openSettings(); break;
@@ -211,8 +221,8 @@ async function action(a: string) {
 }
 const openSettings = () => ui.settings(save, settingsFrom === 'garage');
 let mapWas = 0;
-function back() { if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
-function escape() { if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
+function back() { if (dialog === 'short') { dialog = 'none'; ui.close(); } else if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
+function escape() { if (adBusy) return; if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
 /** Дымка прячет край мира; на серпантине дорога петляет, поэтому край ближе */
@@ -448,6 +458,7 @@ function tick(now: number, draw: boolean) {
     if ((mode as Mode) === 'run') { tutorial(); if (hintT > 0 && (hintT -= real) <= 0) hint(null); }
     ui.update({ score: sim.score, mult: sim.mult, chain: sim.chain, durability: sim.durability, nitro: sim.nitroT > 0 ? sim.nitroT / sim.nitroDur : sim.nitro, nitroOn: sim.nitroT > 0, kmh: sim.v * 3.6, gear: gearName(), on: lit(), wheel: wheel.angle || clamp(steerView.v, -1, 1) * 0.6, tasks: runTasks.map((r) => (r.done ? 1 : part(r.task, sim))), chase: sim.police.on ? Math.max(0, T.copTime - sim.police.time) : -1, caught: sim.police.caught, lap: sim.road.lap ? sim.lap : -1, lapTime: sim.lapTime });
   }
+  if (mode === 'result' && draw) ui.swing(now);
   const active = mode === 'run', dt = active ? real : 0;
   if (mode === 'garage') drawGarage(real); else if (mode !== 'load') drawRun(active ? real : 0, active);
   if (save.quality > 0 && (mode === 'garage' || save.cam === 3)) carGlow(mode === 'garage' && tune !== 'lamp' ? 0.2 : view.lamp2 ? 0.5 : 0.3, mode !== 'garage' && sim.brake > 0);

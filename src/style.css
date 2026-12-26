@@ -135,3 +135,20 @@ h1{margin:0;font-size:2.3em;line-height:1;text-align:center;text-transform:upper
 
 /* слабый телефон: размытые тени и мигание яркостью заставляют браузер перерисовывать кнопки поверх игры каждый кадр */
 .lite .wheel,.lite .ctl,.lite .ctl svg,.lite .act{filter:none!important}.lite .act.full,.lite .ctl.nitro.full{animation:none}.lite .pops div{text-shadow:0 2px 0 #000a}
+
+/* Предложения за рекламу: синяя кнопка с экраном, раз в несколько секунд по ней пробегает блик */
+.btn.ad{position:relative;overflow:hidden;padding:.5em 1em;background:linear-gradient(#4cc4ff,#1787ee);color:#fff;box-shadow:inset 0 -3px #0d5fb0;font-size:1em}
+.btn.ad>span{display:block}.btn.ad b{display:flex;align-items:center;justify-content:center;gap:.35em;font-size:1.05em;white-space:nowrap}.btn.ad b svg{width:1.25em;height:1.25em;fill:#fff;flex:none}.btn.ad small{display:block;font-size:.74em;margin-top:.15em;color:#e4f4ff;white-space:nowrap}.btn.ad em{font-style:inherit}
+.btn.ad::after{content:"";position:absolute;top:0;bottom:0;left:0;width:2.2em;background:linear-gradient(90deg,#fff0,#ffffff80,#fff0);transform:translateX(-4em);animation:sweep 3.4s infinite;pointer-events:none}@keyframes sweep{0%,62%{transform:translateX(-4em)}100%{transform:translateX(34em)}}
+.scale{position:relative;display:flex;gap:2px;height:1.35em;margin:0 0 .4em;font-size:.95em}.scale u{display:grid;place-items:center;text-decoration:none;font-size:.8em;background:#0b3f78;color:#a9d8ff}.scale u[data-k="3"]{background:#1f8a45;color:#d5ffe2}.scale u[data-k="5"]{background:#ff8a00;color:#fff}.scale u.on{color:#fff;box-shadow:inset 0 0 0 2px #fff}
+#ndl{position:absolute;inset:-.25em 0;pointer-events:none}#ndl::before{content:"";position:absolute;left:-.12em;top:0;bottom:0;width:.26em;background:#fff;box-shadow:0 0 0 2px #0a0d15}
+.btn.mul em{color:#ffe04a}.btn.mul b em{font-size:1.25em;line-height:.8;min-width:1.3em;text-align:left}
+.gb{width:2.6em;height:2.6em;flex:none}.btn.gft>span{display:grid;grid-template-columns:auto 1fr;column-gap:.7em;align-items:center}.btn.gft .gb{grid-row:1/4;animation:hop 3.4s infinite;transform-origin:50% 90%}.btn.gft b{justify-content:flex-start;align-self:end}.btn.gft small{text-align:left;align-self:start}@keyframes hop{0%,70%,100%{transform:none}76%{transform:rotate(-9deg) translateY(-8%)}82%{transform:rotate(8deg)}88%{transform:rotate(-5deg)}94%{transform:rotate(3deg)}}
+.btn.ad .coin{margin:0 -.1em 0 .1em}.pips{grid-column:2;grid-row:3;display:flex;gap:3px;margin-top:.3em}.pips i{width:1.3em;height:.32em;background:#0b3f78}.pips i.on{background:#fff}.pips i.now{background:var(--y)}
+.btn.day{position:absolute;left:9.3em;bottom:1.4em;height:4.6em;padding:0 1em;display:grid;align-items:center}.btn.day b{font-size:1.15em}.btn.day.dark{pointer-events:none;text-align:left}.btn.day.dark b,.btn.day.dark small{display:block}.btn.day.dark small{font-size:.74em;color:#aab2c4}
+.shrt{position:relative;padding-top:.4em}.shrt h1{font-size:1.9em;padding:0 1.6em}.shrt .x,.demo .x{position:absolute;right:0;top:-.4em;width:2.4em;height:2.4em}
+.demo{position:fixed;inset:0;z-index:20;display:grid;place-content:center;justify-items:center;gap:.6em;padding:1em;background:#10121a;text-align:center}.demo b{font-size:4em;line-height:1;color:var(--y)}.demo p{margin:0;max-width:26em;font-weight:500;font-style:normal;color:#c9cfdd}.demo .ico{position:absolute;right:1em;top:.8em}
+.gg{display:grid;grid-template-columns:auto 1fr;gap:.5em}.gg .btn.dark{display:grid;place-items:center;padding:0 1.2em}
+@media (min-aspect-ratio:101/100) and (max-aspect-ratio:199/100){.btn.day{left:auto;right:1.4em;bottom:13.2em;height:4.4em}}
+@media (max-aspect-ratio:1/1){.btn.day{left:1.2em;bottom:6.8em}.btn.day.hi{bottom:10.4em}.gor .btn.ad{align-self:stretch}}
+@media (prefers-reduced-motion:reduce){.btn.ad::after,.btn.gft .gb{animation:none}.btn.ad::after{display:none}}
