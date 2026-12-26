@@ -48,6 +48,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 h1{margin:0;font-size:2.3em;line-height:1;text-align:center;text-transform:uppercase}
 .big-n{font-size:3.6em;line-height:1;text-align:center;color:var(--y)}.sub{text-align:center;color:#c9cfdd}.rec{color:var(--y);animation:pop .4s 2}
 .row{display:flex;justify-content:space-between;align-items:center;gap:1em;padding:.6em 1em;background:#080a11cc}.row .seg{display:flex;gap:.35em}.row .btn{padding:.5em .8em;font-size:.82em}
+@media (min-aspect-ratio:1/1){.row{padding:.42em 1em}}
+@media (max-aspect-ratio:1/1){.row{gap:.6em;padding:.6em .8em}.row .seg{gap:.25em}.row .btn{padding:.62em .55em}}
 .cred{font-style:normal;font-weight:500;font-size:.85em;background:#080a11cc;padding:.7em 1em;overflow-wrap:anywhere;user-select:text}.cred b{font-weight:800}
 /* гараж */
 .turn{position:absolute;right:1.75em;bottom:7.8em;font-size:.8em;padding:.35em .8em;background:#0a0d15b8;transition:opacity .4s}.spun .turn{opacity:0}
@@ -129,6 +131,7 @@ h1{margin:0;font-size:2.3em;line-height:1;text-align:center;text-transform:upper
 .nx.all{text-align:center}.nx.all>small{color:var(--y);font-size:1.05em}.nx>small{display:block;font-size:.82em;margin:.1em 0 .4em;color:#dfe4ee;text-shadow:0 1px 4px #000}.goals .tk i{background:#37b6ff40}.goals .tk b{color:#8fd6ff}.goals .tk.ok b{color:#fff}
 .won{justify-self:center;text-align:center;background:var(--green);color:#fff;padding:.35em 1.2em;font-size:1.25em;transform:skewX(var(--sk));animation:pop .4s 2}.won b{text-transform:uppercase}
 .two{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.8em}
+.tiny{align-self:center;padding:.9em 1.6em;margin:-.5em 0 -.6em;font-size:.72em;font-weight:600;color:#8b93a5}.tiny:hover{color:#c9cfdd}
 .pair{display:grid;grid-template-columns:2fr 3fr;gap:.45em}.pair .row{white-space:nowrap;gap:.5em}
 @media (min-aspect-ratio:1/1){.res>.won,.res>.nx{grid-column:1/-1}.res .goals{grid-template-columns:1fr 1fr;gap:.45em}.res .goals .tk{padding:.36em .8em}}
 @media (max-aspect-ratio:999/1000){.res>.nx{order:1}.res>.rr{order:2}}
