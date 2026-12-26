@@ -117,6 +117,7 @@ export const TUNE = {
   side: [0.84, 1, 1.13], mu: [0.93, 1, 1.05], patience: [0.6, 1, 1.7],
 };
 
+/** Марок в названиях нет намеренно: площадки не пускают чужие бренды. Автор, лицензия и адрес обязательны, исходные названия — в README */
 export const CREDITS = [
   { title: 'EZ-Tree (leaves, bark, grass)', author: 'Daniel Greenheck', license: 'MIT', src: 'github.com/dgreenheck/ez-tree' },
   { title: 'Bark Brown 02, Aerial Grass Rock, Forrest Ground 03, Mossy Rock', author: 'Poly Haven', license: 'CC0', src: 'polyhaven.com' },
@@ -125,14 +126,14 @@ export const CREDITS = [
   { title: 'Generic passenger car pack', author: 'Comrade1280', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5' },
   { title: 'Wide Body', author: 'All-Wide', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/8a8f31ffd28748f9bde769ac82cd882c' },
   { title: '1986 (FL, LP)', author: 'KrStolorz (Krzysztof Stolorz)', license: 'Sketchfab Standard', src: 'sketchfab.com/3d-models/e453bdae0ee1423ea79f1322db1c7459' },
-  { title: 'AUDI RS7 Free | Low Poly', author: 'Black Snow', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/audi-rs7-free-low-poly-d54df8dbc0904a3980d0dd1a8095caf8' },
-  { title: 'Low Poly Audi R8', author: 'SharkyStudios', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/low-poly-audi-r8-21579cae38304f0985786cc4d7ca0516' },
+  { title: 'Baron car', author: 'Black Snow', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/d54df8dbc0904a3980d0dd1a8095caf8' },
+  { title: 'Comet car', author: 'SharkyStudios', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/21579cae38304f0985786cc4d7ca0516' },
   { title: 'Alloy Wheel Rims (Free)', author: 'Imagigoo', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/alloy-wheel-rims-free-5e04d32fcb174e3b882857168ddb2059' },
-  { title: 'Spoon SW388 (Low&amp;High Poly)', author: 'Martin Trafas', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/spoon-sw388-lowhigh-poly-069b86d4b4a2492e92eb3349805479f9' },
-  { title: 'BBS LM', author: 'Lexyc16', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/bbs-lm-93fbcf56ebab4be99f00b8b1246b6010' },
-  { title: 'RAYS nismo LMGT1', author: 'dermaks', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/rays-nismo-lmgt1-6ed19c4728744e0b95246b5e125ea286' },
+  { title: 'Fiver wheel', author: 'Martin Trafas', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/069b86d4b4a2492e92eb3349805479f9' },
+  { title: 'Legend wheel', author: 'Lexyc16', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/93fbcf56ebab4be99f00b8b1246b6010' },
+  { title: 'Race wheel', author: 'dermaks', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/6ed19c4728744e0b95246b5e125ea286' },
   { title: '[Free] Racing Car Wheel #01', author: 'Robert Prispilović', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/free-racing-car-wheel-01-1fb3d9967a514050aa20cf36d20cbba1' },
-  { title: 'ADVAN AVS Model 5', author: 'svzvx', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/advan-avs-model-5-bc3b7672b6764266a74ba7ccf3308741' },
-  { title: 'Sevenk Xeno Wheel', author: 'MrGlebister', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/sevenk-xeno-wheel-6314825ed17d4cfe853050b6be084464' },
-  { title: 'Rotiform KLU', author: 'jonver87', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/rotiform-klu-641a37e731194b3e8fdd18e6a9b1e6d9' },
+  { title: 'Blade wheel', author: 'svzvx', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/bc3b7672b6764266a74ba7ccf3308741' },
+  { title: 'Mesh wheel', author: 'MrGlebister', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/6314825ed17d4cfe853050b6be084464' },
+  { title: 'Petal wheel', author: 'jonver87', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/641a37e731194b3e8fdd18e6a9b1e6d9' },
 ];
