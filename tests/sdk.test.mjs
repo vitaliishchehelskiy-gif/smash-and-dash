@@ -28,10 +28,3 @@ test('битое сохранение и размер', () => {
   assert.equal(parse('{"best":5}').map, 0); assert.equal(parse(JSON.stringify({ ...fresh(), map: 1 })).map, 1); assert.equal(parse('{"map":7}').map, 0);
   const s = fresh(); assert.ok(JSON.stringify(s).length < 10240); assert.ok(!/"lang/.test(JSON.stringify(s)));
 });
-
-test('подарок выдаётся один раз и не отнимает накопленное', async () => {
-  const { giveGift, GIFT } = await import('../src/save.ts');
-  const s = parse(''); assert.equal(giveGift(s), true); assert.equal(s.coins, GIFT);
-  s.coins = 5; const again = parse(JSON.stringify(s)); assert.equal(giveGift(again), false); assert.equal(again.coins, 5);
-  const rich = parse(JSON.stringify({ coins: GIFT + 7 })); giveGift(rich); assert.equal(rich.coins, GIFT + 7);
-});

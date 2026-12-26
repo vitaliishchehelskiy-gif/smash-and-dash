@@ -88,18 +88,18 @@ export class Police {
     const ds = c.s - sim.s, dd = c.d - sim.d, side = Math.sign(dd) || 1, penS = hl + CL - Math.abs(ds), penD = W - Math.abs(dd); if (penS <= 0 || penD <= 0) return;
     if (penS < 1.3 && penD > 0.4) { // нос в корму
       const rel = ds < 0 ? c.v - sim.v : sim.v - c.v; if (rel > 0) {
-        if (c.touch <= 0) { c.touch = 0.7; const p = clamp((rel - 0.5) / 8, 0, 1); if (p > 0.05) sim.hurt((ds < 0 ? 7 : 16) * p, ds > 0, side); c.hp -= rel * (ds < 0 ? 2 : 6); sim.yawRate += side * -0.9 * p * clamp(sim.v / 15, 0, 1); }
+        if (c.touch <= 0) { c.touch = 0.7; const p = clamp((rel - 0.5) / 8, 0, 1); if (p > 0.05) sim.hurt((ds < 0 ? 7 : 16) * p, ds > 0, side, false, sim.meet(c, true)); c.hp -= rel * (ds < 0 ? 2 : 6); sim.yawRate += side * -0.9 * p * clamp(sim.v / 15, 0, 1); }
         const m = sim.car.mass / (sim.car.mass + 1.5); if (ds < 0) { sim.v += rel * (1 - m) * 0.7; c.v -= rel * 0.8; c.mode = 'back'; c.t = 0; } else { sim.v -= rel * (1 - m) * 0.8; c.v += rel * m; }
       }
       c.s += Math.sign(ds) * penS * 0.9;
     } else {
       const rel = Math.max(0, (sim.vd - c.vd) * side), edge = sim.veh.edge(sim.yaw), mine = Math.max(0, sim.vd * side), m = sim.car.mass / (sim.car.mass + 1.5);
-      if (c.touch <= 0 && rel > 1.2) { c.touch = 0.8; sim.hurt(clamp(rel * 1.1, 2, 7), false, side); c.hp -= 6 + mine * 9; }
+      if (c.touch <= 0 && rel > 1.2) { c.touch = 0.8; sim.hurt(clamp(rel * 1.1, 2, 7), false, side, false, sim.meet(c, false)); c.hp -= 6 + mine * 9; }
       const v = (sim.vd * m + c.vd * (1 - m)); sim.vd = side > 0 ? Math.min(sim.vd, v) : Math.max(sim.vd, v); c.vd = side > 0 ? Math.max(c.vd, v) : Math.min(c.vd, v);
       const wall = Math.abs(sim.d) > edge - 0.12 && sim.d * side < 0, cw = Math.abs(c.d) > SPAN - 0.1 && c.d * side > 0;
       sim.d = clamp(sim.d - side * penD * (wall ? 0 : cw ? 1 : 1 - m), -T.edge, T.edge); c.d = clamp(c.d + side * penD * (wall ? 1 : cw ? 0 : m), -SPAN, SPAN);
-      if (wall && c.mode === 'ram') { sim.v -= 5 * dt; if (this.pressT <= 0) { this.pressT = 0.28; sim.hurt(1.8, false, side, true); c.hp -= 3; } } // зажат между полицией и отбойником
-      else if (cw && mine >= 0 && sim.veh.steer * side > 0.3) { c.hp -= 42 * dt; if (this.pressT <= 0) { this.pressT = 0.28; sim.ev.push({ t: 'press', side }); } } // сам прижал полицию
+      if (wall && c.mode === 'ram') { sim.v -= 5 * dt; if (this.pressT <= 0) { this.pressT = 0.28; sim.hurt(1.8, false, side, true, sim.meet(c, false)); c.hp -= 3; } } // зажат между полицией и отбойником
+      else if (cw && mine >= 0 && sim.veh.steer * side > 0.3) { c.hp -= 42 * dt; if (this.pressT <= 0) { this.pressT = 0.28; sim.ev.push({ t: 'press', side, at: sim.wall(side) }); } } // сам прижал полицию
     }
     if (c.hp <= 0) this.wreck(c, sim, side);
   }

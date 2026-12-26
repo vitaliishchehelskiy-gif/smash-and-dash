@@ -26,7 +26,7 @@ const COP = ['flee', 'cops']; // про полицию — не больше о�
 export function refill(list: Task[], done: number, first: boolean): Task[] {
   if (first && !list.length) return [{ k: 'hold', l: 0 }, { k: 'near', l: 0 }, { k: 'speed', l: 0 }];
   const out = list.slice(0, 3), r = makeRng(done * 7919 + out.length * 101 + 17);
-  while (out.length < 3) { const free = TASKS.filter((k) => !out.some((t) => t.k === k.id || (COP.includes(t.k) && COP.includes(k.id)))), k = free[Math.floor(r() * free.length)]; out.push({ k: k.id, l: Math.min(2, Math.floor((done / 6) * (0.6 + r() * 0.8))) }); }
+  while (out.length < 3) { const free = TASKS.filter((k) => !out.some((t) => t.k === k.id || (COP.includes(t.k) && COP.includes(k.id)))), k = free[Math.floor(r() * free.length)]; out.push({ k: k.id, l: Math.min(2, Math.floor((done / 10) * (0.6 + r() * 0.8))) }); }
   return out;
 }
 /** На дрифт-трассе нет машин, полиции и длинных прямых: эти задания ждут другой карты */

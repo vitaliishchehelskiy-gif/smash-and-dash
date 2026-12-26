@@ -13,10 +13,26 @@ export interface Traffic {
 }
 export type Ev =
   | { t: 'near'; points: number; chain: number; side: number }
-  | { t: 'hit'; dmg: number; front: boolean; side: number; from: number; to: number }
+  | { t: 'hit'; dmg: number; front: boolean; side: number; from: number; to: number; at: Touch; /** с кем столкнулись и куда попало ему */ other?: Other }
   | { t: 'shift' } | { t: 'nitro' } | { t: 'nitroEnd' } | { t: 'nitroFull' } | { t: 'driftStart' } | { t: 'driftEnd'; points: number }
-  | { t: 'scrape'; side: number } | { t: 'chainLost' } | { t: 'dead' } | { t: 'over' }
-  | { t: 'police'; n: number } | { t: 'escaped'; points: number } | { t: 'copDown'; points: number; id: number } | { t: 'press'; side: number } | { t: 'busted' } | { t: 'lap'; n: number; sec: number };
+  | { t: 'scrape'; side: number; at: Touch } | { t: 'chainLost' } | { t: 'dead' } | { t: 'over' }
+  | { t: 'police'; n: number } | { t: 'escaped'; points: number } | { t: 'copDown'; points: number; id: number } | { t: 'press'; side: number; at: Touch } | { t: 'busted' } | { t: 'lap'; n: number; sec: number };
+
+/** Место удара в осях машины: x влево, z вперёд; n — куда вдавило */
+export interface Touch { x: number; z: number; nx: number; nz: number }
+export interface Other { id: number; at: Touch }
+interface Box { yaw: number; half: readonly [number, number] }
+/** Переводит точку и направление с осей дороги (d вправо, s вперёд) на борт или торец машины */
+function onBody({ yaw, half: [hw, hl] }: Box, d: number, s: number, nd: number, ns: number): Touch {
+  const c = Math.cos(yaw), q = Math.sin(yaw), x = -(d * c - s * q), z = d * q + s * c, nx = -(nd * c - ns * q), nz = nd * q + ns * c;
+  return Math.abs(nz) > Math.abs(nx) ? { x: clamp(x, -hw, hw), z: -Math.sign(nz) * hl, nx, nz } : { x: -Math.sign(nx) * hw, z: clamp(z, -hl, hl), nx, nz };
+}
+/** Где столкнулись a и b: b на ds впереди и на dd правее. along — нос в корму, иначе боками */
+export function touch(a: Box, b: Box, ds: number, dd: number, along: boolean): [Touch, Touch] {
+  const span = ({ yaw, half: [w, l] }: Box) => { const c = Math.abs(Math.cos(yaw)), q = Math.abs(Math.sin(yaw)); return [w * c + l * q, w * q + l * c]; }, [ad, as] = span(a), [bd, bs] = span(b);
+  const d = (Math.max(-ad, dd - bd) + Math.min(ad, dd + bd)) / 2, s = (Math.max(-as, ds - bs) + Math.min(as, ds + bs)) / 2, nd = along ? 0 : -(Math.sign(dd) || 1), ns = along ? -(Math.sign(ds) || 1) : 0;
+  return [onBody(a, d, s, nd, ns), onBody(b, d - dd, s - ds, -nd, -ns)];
+}
 
 /** Логика заезда без графики: физика игрока, трафик, очки. Шаг фиксированный. */
 export class Sim {
@@ -102,8 +118,8 @@ export class Sim {
       const e = Math.sign(this.d), hit = this.vd * e; this.d = e * lim;
       if (this.yaw * e > 0) this.yaw -= this.yaw * Math.min(1, dt * 4) * clamp((Math.abs(this.v) + this.gas * 3) / 8, 0, 1);
       if (hit > 0) {
-        if (this.road.lap && hit > T.wallHit && this.invuln <= 0 && !this.dead) { this.hurt(T.hit * 0.6 * clamp((hit - T.wallHit) / 9, 0.12, 1), false, e); this.invuln = 0.6; }
-        if (hit > 0.75 && this.scrapeT <= 0) { this.ev.push({ t: 'scrape', side: e }); this.scrapeT = 0.5; }
+        if (this.road.lap && hit > T.wallHit && this.invuln <= 0 && !this.dead) { this.hurt(T.hit * 0.6 * clamp((hit - T.wallHit) / 9, 0.12, 1), false, e, false, this.wall(e)); this.invuln = 0.6; }
+        if (hit > 0.75 && this.scrapeT <= 0) { this.ev.push({ t: 'scrape', side: e, at: this.wall(e) }); this.scrapeT = 0.5; }
         this.vd = -e * hit * 0.12; this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), hit * 0.25); this.yawRate = this.yawRate * 0.5 - e * Math.min(0.7, hit * 0.09) * clamp(this.v / 15, 0, 1);
       }
     }
@@ -223,7 +239,7 @@ export class Sim {
     // Удар считается по скорости сближения: лёгкий тычок почти безвреден, полный урон — с 30 км/ч
     const rel = along ? (this.v - t.v) * ahead : Math.abs(this.vd - t.vd), power = along ? clamp((rel - 1.5) / 7, 0, 1) : clamp(0.4 + rel / 5, 0.4, 1);
     if (this.invuln <= 0 && power > 0.05) {
-      this.hurt((front && t.def.heavy ? T.hitHeavy : T.hit) * power, front, side); this.invuln = T.invuln;
+      this.hurt((front && t.def.heavy ? T.hitHeavy : T.hit) * power, front, side, false, this.meet(t, along)); this.invuln = T.invuln;
       if (!along) this.v *= 0.985;
     }
     // Продольный удар: обмен импульсом. Сминаемый кузов забирает часть, поэтому игрок теряет меньше, чем в жёстком ударе
@@ -241,11 +257,15 @@ export class Sim {
     // Удар раскручивает кузов и на мгновение срывает заднюю ось
     this.yawRate += side * (along ? -1.5 * power : ds > 0 ? -1.1 : 1.3) * (1.3 - km) * kick;
   }
+  /** Место касания стенки: занос прикладывает углом, ровный ход — всем бортом */
+  wall(e: number): Touch { const [hw, hl] = this.car.half, c = Math.cos(this.yaw), q = Math.sin(this.yaw), nx = e * c, nz = -e * q; return { x: (-e * c < 0 ? -1 : 1) * hw, z: hl * clamp(q * e * 4, -1, 1) * (Math.abs(nz) > Math.abs(nx) ? 1 : 0.86), nx, nz }; }
+  /** Место касания с другой машиной */
+  meet(t: { id: number; s: number; d: number; yaw: number; def: TrafficDef }, along: boolean): { at: Touch; other: Other } { const [at, b] = touch({ yaw: this.yaw, half: this.car.half }, { yaw: t.yaw, half: t.def.half }, t.s - this.s, t.d - this.d, along); return { at, other: { id: t.id, at: b } }; }
   /** Урон машине игрока; press — долгое трение вместо удара */
-  hurt(power: number, front: boolean, side: number, press = false) {
+  hurt(power: number, front: boolean, side: number, press = false, hit: Touch | { at: Touch; other: Other } = this.wall(side)) {
     if (this.dead || (!press && this.invuln > 0)) return;
     const from = this.durability, dmg = power * this.dmgK; this.durability = Math.max(0, from - dmg); if (this.durability < 0.5) this.durability = 0;
-    this.chain = 0; this.cleanFrom = this.s; if (press && stageOf(from) === this.stage) this.ev.push({ t: 'press', side: -side }); else this.ev.push({ t: 'hit', dmg, front, side, from: stageOf(from), to: this.stage });
+    this.chain = 0; this.cleanFrom = this.s; if (press && stageOf(from) === this.stage) this.ev.push({ t: 'press', side: -side, at: this.wall(-side) }); else this.ev.push({ t: 'hit', dmg, front, side, from: stageOf(from), to: this.stage, ...('at' in hit ? hit : { at: hit }) });
     if (this.durability <= 0) { this.dead = true; this.drifting = false; this.nitroT = 0; this.ev.push({ t: 'dead' }); }
   }
   /** Полиция остановила: заезд окончен */

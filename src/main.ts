@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import './style.css';
 import { CARS, DRIVE_MAX, PRESETS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
-import { inYT, sdk } from './sdk.ts';
+import { sdk } from './sdk.ts';
 import { clock, lang as language, setLang, t } from './i18n.ts';
 import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
-import { giveGift, newCar, parse, store, type Save } from './save.ts';
+import { newCar, parse, restart, store, type Save, type Sum } from './save.ts';
+import { award, goalRows, nextCar } from './unlock.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Frame, Road } from './road.ts';
 import { makeRoad } from './circuit.ts';
-import { Sim, type Input, type Traffic } from './sim.ts';
+import { Sim, type Input, type Touch, type Traffic } from './sim.ts';
 import { makeSky, World } from './world.ts';
 import { photosReady, skyReady } from './tex.ts';
 import { airCube, shineCube } from './air.ts';
@@ -28,7 +29,7 @@ const canvas = $<HTMLCanvasElement>('view'), cracks = $<HTMLCanvasElement>('crac
 let save: Save = parse('');
 let mode: Mode = 'load', held = false; // held — YouTube попросил остановиться
 let sim: Sim, view: CarView;
-let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' = 'none';
+let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' | 'wipe' = 'none';
 let recordBefore = 0;
 /** Задания этого заезда; выполненное остаётся в списке до конца, в сохранении его уже сменило новое */
 let runTasks: { task: Task; done: boolean }[] = [];
@@ -132,21 +133,24 @@ function setPlate(text: string) { const o = mine(); if (!o || tune !== 'plate') 
 function startRun() {
   const seed = (Math.random() * 1e9) | 0, road = makeRoad(makeRng(seed), save.map);
   sim = new Sim(road, carDef(save.car), save.owned[save.car].up, makeRng(seed + 7), save.runs === 0, save.owned[save.car].set); newTasks(); runTasks = save.tasks.filter((x) => !road.lap || onTrack(x)).map((task) => ({ task, done: false })); sound.engine(save.car);
-  world.setRoad(road, seed); view.repair(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best;
+  world.setRoad(road, seed); view.repair(); view.ready(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best; sumWas = { ...save.sum }; won = [];
   shake = 0; stand = 0; acc = 0; pitch = roll = heave = 0; sim.veh.susp.rough = ROUGH[save.map] ?? 0.004; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
   ui.close(); ui.hud(rows(true)); mode = 'run';
 }
 function pause() { if (mode !== 'run') return; mode = 'pause'; resetInput(); ui.pause(rows(true)); }
+/** Сделано до заезда: заезд может засчитаться дважды, если его продолжили. won — машины, открытые в нём */
+let sumWas: Sum = { near: 0, slide: 0, flee: 0 }, won: string[] = [];
 /** Засчитывает заезд: монеты, рекорд, счётчик. После продолжения добавляет только разницу. */
 function settle() {
   const total = Math.floor(sim.score); save.coins += sim.coins - banked; banked = sim.coins;
   if (!counted) { counted = true; save.runs++; }
+  const w = sumWas; save.sum = { near: w.near + sim.nearCount, slide: w.slide + Math.floor(sim.stat.slide), flee: w.flee + sim.police.escaped }; const got = award(save); if (got.length) { won.push(...got); sound.buy(); }
   if (total > save.best) { save.best = total; sdk.score(total); }
   store(save);
 }
 function finish() { mode = 'result'; resetInput(); settle(); showResult(); }
-const showResult = () => ui.result({ score: sim.score, best: Math.max(recordBefore, save.best), record: Math.floor(sim.score) > recordBefore, coins: banked + bonus, passes: sim.nearCount, top: sim.maxSpeed * 3.6, canContinue: !revived, canDouble: !bonus, busted: sim.busted, tasks: rows(true) });
-async function toGarage() { newTasks(); store(save); mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); gIndex = CARS.findIndex((c) => c.id === save.car); await showCar(0); }
+const showResult = () => ui.result({ score: sim.score, best: Math.max(recordBefore, save.best), record: Math.floor(sim.score) > recordBefore, coins: banked + bonus, passes: sim.nearCount, top: sim.maxSpeed * 3.6, canContinue: !revived, canDouble: !bonus, busted: sim.busted, tasks: rows(true), won, next: nextCar(save), goals: goalRows(nextCar(save), save) });
+async function toGarage() { newTasks(); store(save); mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); const id = won.at(-1); if (id) { save.car = id; ui.toast('newCar', ': ' + carDef(id).name[language()]); } won = []; gIndex = CARS.findIndex((c) => c.id === save.car); await showCar(0); }
 /** Открыта страница «Настройка» */
 let setting = false;
 let carReq = 0;
@@ -191,19 +195,22 @@ async function action(a: string) {
       case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { sound.deny(); ui.toast('noCoins'); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); void fitItem(r.id); break; }
       case 'platereset': setPlate(''); ui.plate(save, view.def.id, setPlate); break;
       case 'tuneback': if (tune || setting) await toMenu(); else { tune = null; ui.garage(gIndex, save, rows(false)); } break;
-      case 'settings': settingsFrom = mode; dialog = 'settings'; ui.settings(save); break;
+      case 'settings': settingsFrom = mode; dialog = 'settings'; openSettings(); break;
+      case 'wipe': if (settingsFrom === 'garage') { dialog = 'wipe'; ui.wipe(); } break;
+      case 'wipeyes': if (dialog !== 'wipe') break; dialog = 'none'; save = restart(save); won = []; driftShown = false; store(save); await toGarage(); break;
       case 'credits': dialog = 'credits'; ui.credits(); break;
       case 'back': back(); break;
-      case 'q': save.quality = +v; save.autoQ = false; applyQuality(); store(save); ui.settings(save); break;
-      case 'cam': save.cam = v === undefined ? (save.cam === 3 ? 1 : 3) : v === '1' ? 3 : 1; chaseReady = false; showCracks(); store(save); if (v !== undefined) ui.settings(save); break;
-      case 'pad': save.pad = v === '1' ? 1 : 0; layout(ui.touch); store(save); ui.settings(save); break;
-      case 'vib': save.vib = v === '0'; store(save); buzz(30); ui.settings(save); break;
-      case 'shake': save.shake = v === '0'; store(save); ui.settings(save); break;
+      case 'q': save.quality = +v; save.autoQ = false; applyQuality(); store(save); openSettings(); break;
+      case 'cam': save.cam = v === undefined ? (save.cam === 3 ? 1 : 3) : v === '1' ? 3 : 1; chaseReady = false; showCracks(); store(save); if (v !== undefined) openSettings(); break;
+      case 'pad': save.pad = v === '1' ? 1 : 0; layout(ui.touch); store(save); openSettings(); break;
+      case 'vib': save.vib = v === '0'; store(save); buzz(30); openSettings(); break;
+      case 'shake': save.shake = v === '0'; store(save); openSettings(); break;
     }
   } catch (e) { console.error(e); sdk.error(); } finally { adBusy = false; }
 }
+const openSettings = () => ui.settings(save, settingsFrom === 'garage');
 let mapWas = 0;
-function back() { if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits') { dialog = 'settings'; ui.settings(save); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
+function back() { if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
 function escape() { if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
@@ -272,7 +279,12 @@ const RED = [1, 0.05, 0.025], WARM = [1, 0.95, 0.82];
 /** Свет фар и фонарей своей машины: привязан к кузову, поэтому кренится и приседает вместе с ним */
 function carGlow(front: number, stop: boolean) {
   const m = view.chassis; m.updateWorldMatrix(true, false); const eye = camera.getWorldPosition(v2), c = view.lamp2 ? glowColor(view.lamp2) : WARM;
-  shine(fx.glows, view.lamps.front, m.matrixWorld, eye, c, front, 0.75); shine(fx.glows, view.lamps.rear, m.matrixWorld, eye, RED, stop ? 0.62 : 0.18, stop ? 1.1 : 0.8);
+  const off = view.dents.dark; shine(fx.glows, view.lamps.front, m.matrixWorld, eye, c, front, 0.75, off); shine(fx.glows, view.lamps.rear, m.matrixWorld, eye, RED, stop ? 0.62 : 0.18, stop ? 1.1 : 0.8, off);
+}
+/** Вминает кузов и бьёт фары: свои и у того, с кем столкнулись */
+function crumple(at: Touch, dmg: number, other?: { id: number; at: Touch }) {
+  for (const p of view.hit(at, dmg)) { v1.copy(p).applyMatrix4(view.root.matrixWorld); fx.shards(v1, vel, p.z < 0); sound.glass(); } if (!other) return;
+  const o = [...sim.traffic, ...sim.police.cops].find((x) => x.id === other.id), hit = o && traffic.hit(o.id, other.at, Math.max(dmg, 8) * 1.15, o.def.half); if (hit) for (const p of hit.glass) fx.shards(v1.copy(p).applyMatrix4(hit.root.matrixWorld), vel, p.z < 0);
 }
 
 function events() {
@@ -280,12 +292,12 @@ function events() {
     case 'near': ui.pop(`${t('near')} +${e.points}`); ui.flash('#fff'); sound.near(e.chain); break;
     case 'hit': {
       sound.hit(e.front); buzz(e.front ? 70 : 35); ui.flash('#ff3a20'); ui.pop(t('hit'), 'r'); shake = Math.max(shake, e.front ? 1 : 0.6); sim.veh.susp.pv += e.front ? 1 : 0.2; sim.veh.susp.rv += e.side * 0.7;
-      v1.set(e.side * -0.8, 0.5, e.front ? view.def.half[1] : 0.4).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 34);
-      view.detach(e.from, e.to, vel);
+      v1.set(e.at.x, 0.5, e.at.z).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 34);
+      crumple(e.at, e.dmg, e.other); view.detach(e.from, e.to, vel, e.at);
       if (e.to > e.from) { crackLevel = Math.min(e.to, 3); drawCracks(); if (save.runs === 0 && e.from === 0) hint('hintWreck', 2.2); }
       break;
     }
-    case 'scrape': sound.scrape(); shake = Math.max(shake, 0.25); v1.set(-e.side * 0.95, 0.3, 1).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 14); break;
+    case 'scrape': sound.scrape(); shake = Math.max(shake, 0.25); v1.set(e.at.x, 0.3, e.at.z).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 14); crumple(e.at, 0); break;
     case 'shift': sound.shift(); break;
     case 'nitro': sound.nitro(); buzz(40); ui.flash('#39b8ff'); if (hintK === 'hintNitro') hint(null); break;
     case 'nitroFull': sound.full(); if (save.runs === 0 && sim.time < 25) hint('hintNitro', 4); break;
@@ -294,8 +306,8 @@ function events() {
     case 'over': finish(); break;
     case 'police': sound.police(); hint('police', 3); ui.flash('#3a6bff'); break;
     case 'escaped': ui.pop(`${t('escaped')} +${e.points}`, 'g'); sound.full(); if (hintK === 'police') hint(null); break;
-    case 'copDown': ui.pop(`${t('copDown')} +${e.points}`, 'b'); sound.hit(true); shake = Math.max(shake, 0.6); break;
-    case 'press': sound.scrape(); shake = Math.max(shake, 0.3); v1.set(-e.side * 0.95, 0.4, 0.6).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 12); break;
+    case 'copDown': { const c = sim.police.cops.find((x) => x.id === e.id); if (c) traffic.hit(c.id, { x: 0.35, z: c.def.half[1], nx: 0, nz: -1 }, 40, c.def.half); } ui.pop(`${t('copDown')} +${e.points}`, 'b'); sound.hit(true); shake = Math.max(shake, 0.6); break;
+    case 'press': sound.scrape(); shake = Math.max(shake, 0.3); v1.set(e.at.x, 0.4, e.at.z).applyMatrix4(view.root.matrixWorld); fx.sparks(v1, vel, 12); crumple(e.at, 1.5); break;
     case 'lap': { const ms = Math.round(e.sec * 1000), best = !save.lap || ms < save.lap; if (best) { save.lap = ms; store(save); } ui.pop(`${t('lap')} ${e.n} · ${clock(e.sec)}`, 'b'); if (best) ui.pop(t('bestLap'), 'g'); ui.flash('#fff'); sound.full(); break; }
     case 'busted': sound.deny(); break;
   }
@@ -327,7 +339,7 @@ function drawRun(dt: number, active: boolean) {
   view.chassis.rotation.set(pitch * inside, 0, roll * inside); view.chassis.position.y = heave + view.drop;
   view.root.updateMatrixWorld(true);
   const h = f.h + sim.course; vel.set(Math.sin(h) * sim.v, 0, -Math.cos(h) * sim.v); right.set(Math.cos(h + slip), 0, Math.sin(h + slip));
-  view.update(active ? dt : 0, vel);
+  view.update(active ? dt : 0, vel); for (const p of view.drag) if (sim.v > 4 && Math.random() < 0.5) fx.sparks(p, v2.copy(vel).multiplyScalar(0.6), 2);
   // Дым и следы
   const sliding = !sim.dead && sim.rearSlide > 0.12; smokeT += active ? dt : 0;
   for (const i of [0, 1]) { v1.set(i ? 0.72 : -0.72, 0.1, -def.axles[1]).applyMatrix4(view.root.matrixWorld); fx.mark(i, v1, right, sliding); if (sliding && smokeT > 0.028) for (let q = 0; q < 2; q++) fx.tyre(v1, v2.copy(vel).multiplyScalar(0.22), clamp(Math.max(Math.abs(slip) / 0.6, sim.rearSlide * 0.7), 0.25, 1), view.smoke ? glowColor(view.smoke) : undefined); }
@@ -337,14 +349,15 @@ function drawRun(dt: number, active: boolean) {
   if (sim.stage >= 3 && smokeT > 0.03) { v1.set((Math.random() - 0.5) * 0.7, 0.85, def.half[1] * 0.62).applyMatrix4(view.root.matrixWorld); fx.smoke(v1, v2.copy(vel).multiplyScalar(0.8), true, save.cam === 1 ? 0.32 : 0.5); if (Math.random() < 0.12) fx.sparks(v1, vel, 3); }
   if (smokeT > 0.03) smokeT = 0;
   // Трафик и свечение огней
+  traffic.settle();
   fx.glows.length = 0;
   blink += dt; const cops = sim.police.cops, flash = (blink * 5.5) % 2 < 1;
   traffic.sync(cops.length ? [...sim.traffic, ...cops] : sim.traffic, (o: Traffic & { out?: number; hold?: number }, v) => {
     place(v.root, o.s + o.v * ah, o.d, o.yaw); if (active) for (const w of v.wheels) w.rotation.x += (o.v * dt) / 0.32;
-    if (save.quality > 0 && o.s > sim.s - 8 && o.s < sim.s + 220) { v.root.updateMatrixWorld(); shine(fx.glows, v.lamps.rear, v.root.matrixWorld, camera.position, RED, o.lit ? 0.7 : 0.2, o.lit ? 1.25 : 0.8); }
+    if (save.quality > 0 && o.s > sim.s - 8 && o.s < sim.s + 220) { v.root.updateMatrixWorld(); shine(fx.glows, v.lamps.rear, v.root.matrixWorld, camera.position, RED, o.lit ? 0.7 : 0.2, o.lit ? 1.25 : 0.8, v.dents?.dark); }
     if (!v.bar) return; const dead = o.out! > 0 && o.hold! >= 0, [, , red, blue] = v.bar.children as THREE.Mesh[]; (red.material as THREE.MeshBasicMaterial).color.set(!dead && flash ? 0xff3a2a : 0x5a0d0a); (blue.material as THREE.MeshBasicMaterial).color.set(!dead && !flash ? 0x3a78ff : 0x0b1c5a);
     if (dead) { if (active && o.out! < 4 && Math.random() < 0.35) { v.root.updateMatrixWorld(); v1.set((Math.random() - 0.5) * 0.8, 0.8, o.def.half[1] * 0.8).applyMatrix4(v.root.matrixWorld); fx.smoke(v1, v2.set(0, 0.6, 0), true, 0.8); } return; }
-    if (save.quality > 0) { v.root.updateMatrixWorld(); v1.set(flash ? 0.33 : -0.33, 1.46, -0.12).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.9, r: flash ? 1 : 0.12, g: flash ? 0.1 : 0.3, b: flash ? 0.06 : 1, a: 0.8 }); shine(fx.glows, v.lamps.front, v.root.matrixWorld, camera.position, WARM, 0.32, 0.75); }
+    if (save.quality > 0) { v.root.updateMatrixWorld(); v1.set(flash ? 0.33 : -0.33, 1.46, -0.12).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.9, r: flash ? 1 : 0.12, g: flash ? 0.1 : 0.3, b: flash ? 0.06 : 1, a: 0.8 }); shine(fx.glows, v.lamps.front, v.root.matrixWorld, camera.position, WARM, 0.32, 0.75, v.dents?.dark); }
   });
 
   // Камера
@@ -441,7 +454,7 @@ function tick(now: number, draw: boolean) {
 
 async function boot() {
   const [raw, lang] = await Promise.all([sdk.load(), sdk.language(), skyReady()]);
-  save = parse(raw); if (!inYT && giveGift(save)) store(save); // на YouTube экономика обычная
+  save = parse(raw);
   if (save.autoQ && save.quality < 2) save.quality++; // сниженное автоматически качество каждый запуск пробует подняться на ступень
   ui.layout(!fine.matches, !!save.pad); setLang(lang); document.title = lang.startsWith('ru') ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }

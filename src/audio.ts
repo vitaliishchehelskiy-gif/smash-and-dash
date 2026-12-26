@@ -40,6 +40,8 @@ export class Sound {
   hit(big: boolean) { this.burst('lowpass', big ? 1800 : 2600, 90, big ? 0.7 : 0.45, 1.6); this.burst('highpass', 3000, 6000, 0.25, 0.4); this.tone(130, 38, 0.35, 0.9, 0, 'sine'); }
   shift() { this.eng?.shift(); this.burst('lowpass', 900, 200, 0.12, 0.3); }
   bump() { this.tone(95, 50, 0.16, 0.45, 0, 'sine'); }
+  /** Звон разбитой фары: короткий шорох осколков */
+  glass() { this.burst('highpass', 5200, 3600, 0.3, 0.22, 0.6); this.burst('bandpass', 3400, 2400, 0.14, 0.3, 1.4); }
   scrape() { this.burst('bandpass', 1300, 700, 0.3, 0.45, 1.2); }
   police() { this.tone(740, 1250, 0.22, 0.2, 0, 'sawtooth'); this.tone(1250, 740, 0.25, 0.2, 0.22, 'sawtooth'); }
   task() { [659, 880, 1175].forEach((f, i) => this.tone(f, f, 0.2, 0.2, i * 0.09)); }

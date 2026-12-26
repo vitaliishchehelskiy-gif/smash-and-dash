@@ -20,7 +20,7 @@ export const T = {
   hit: 25, hitHeavy: 50, invuln: 1,
   copScore: 6000, copEvery: 5000, copTime: 45, // счёт первой погони, пауза до следующей, сколько секунд она длится
   lapPoints: 500, wallHit: 3.5, // за круг дрифт-трассы; с какой боковой скорости удар о стенку бьёт машину, м/с
-  coinPer: 100, reviveDurability: 50,
+  coinPer: 25, reviveDurability: 50,
   trafficSpeed: [23, 21.5, 20.5, 19.5],
 };
 

@@ -88,6 +88,8 @@ export class Fx {
   tyre(p: THREE.Vector3, v: THREE.Vector3, k: number, tint?: [number, number, number]) { const c = 0.72 + Math.random() * 0.12, l = 0.8 + Math.random() * 0.8, b = -Math.random() * 0.14; v3.set(p.x + R() * 0.3 + v.x * b, p.y + 0.1 + Math.random() * 0.15, p.z + R() * 0.3 + v.z * b);
     this.puff(v3, v, { sp: 2.4, vy: 0.25 + Math.random() * 0.6, life: l, size: 0.7 + Math.random() * 0.5, grow: 3.2, c: tint ? [c * (0.08 + tint[0] * 0.95), c * (0.08 + tint[1] * 0.95), c * (0.08 + tint[2] * 0.95)] : [c, c, c], a: 0.22 + 0.2 * k }); }
   sparks(p: THREE.Vector3, v: THREE.Vector3, n: number) { for (let i = 0; i < n; i++) { const l = 0.3 + Math.random() * 0.5; this.glow.emit({ x: p.x, y: p.y, z: p.z, vx: v.x * 0.8 + R() * 11, vy: 1 + Math.random() * 6, vz: v.z * 0.8 + R() * 11, life: l, max: l, size: 0.09 + Math.random() * 0.1, grow: 0, g: 14, r: 1, gr: 0.65 + Math.random() * 0.3, b: 0.25, a: 1 }); } }
+  /** Осколки фары */
+  shards(p: THREE.Vector3, v: THREE.Vector3, red: boolean) { for (let i = 0; i < 22; i++) { const l = 0.45 + Math.random() * 0.6; this.glow.emit({ x: p.x, y: p.y, z: p.z, vx: v.x * 0.85 + R() * 6, vy: 0.6 + Math.random() * 3.6, vz: v.z * 0.85 + R() * 6, life: l, max: l, size: 0.035 + Math.random() * 0.05, grow: 0, g: 11, r: 0.9, gr: red ? 0.15 : 0.95, b: red ? 0.1 : 1, a: 0.85 }); } }
   /** Следы шин: i — номер колеса, on=false разрывает след */
   mark(i: number, p: THREE.Vector3, right: THREE.Vector3, on: boolean) {
     const L = this.last[i]; if (!on) { L.length = 0; return; }

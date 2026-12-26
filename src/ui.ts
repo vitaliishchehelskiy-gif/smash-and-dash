@@ -4,6 +4,7 @@ import type { Drive } from './config.ts';
 import { ART, DEFS, WHEEL } from './controls.ts';
 import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item } from './parts.ts';
 import type { Save } from './save.ts';
+import { goalRows, type GoalRow } from './unlock.ts';
 import { specs } from './vehicle.ts';
 
 const S = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -14,9 +15,12 @@ const bar = (v: number, n: number, c = '') => `<div class="bar" ${c ? `style="--
 const top = (m: number) => `<i class="top" style="background-position:${(m / 3) * 100}% 0"></i>`;
 const coin = '<span class="coin"></span>';
 export interface Hud { score: number; mult: number; chain: number; durability: number; nitro: number; nitroOn: boolean; kmh: number; gear: string; on: string; /** поворот руля на экране, рад */ wheel: number; /** сделано по заданиям, 0..1 */ tasks: number[]; /** секунд до конца погони, −1 — погони нет */ chase: number; /** номер круга и его время; −1 — не дрифт-трасса, 0 — старт ещё впереди */ lap: number; lapTime: number; caught: number }
-export interface Result { score: number; best: number; record: boolean; coins: number; passes: number; top: number; canContinue: boolean; canDouble: boolean; busted: boolean; tasks: TaskRow[] }
+export interface Result { score: number; best: number; record: boolean; coins: number; passes: number; top: number; canContinue: boolean; canDouble: boolean; busted: boolean; tasks: TaskRow[]; /** открытые в этом заезде машины */ won: string[]; /** следующая машина и её цели; пусто — открыты все */ next: string; goals: GoalRow[] }
 export interface TaskRow { text: string; pay: number; k: number; done: boolean }
 const taskList = (l: TaskRow[], cls = '') => (l.length ? `<div class="tasks ${cls}">${l.map((x) => `<div class="tk ${x.done ? 'ok' : ''}"><span>${x.done ? '✓ ' : ''}${x.text}</span><b>${coin}${num(x.pay)}</b><i style="width:${Math.round(x.k * 100)}%"></i></div>`).join('')}</div>` : '');
+
+const goalList = (l: GoalRow[]) => `<div class="tasks goals">${l.map((x) => `<div class="tk ${x.ok ? 'ok' : ''}"><span>${x.ok ? '✓ ' : ''}${x.text}</span><b>${x.now}</b><i style="width:${Math.round(x.k * 100)}%"></i></div>`).join('')}</div>`;
+const carName = (id: string) => CARS.find((c) => c.id === id)!.name[lang()];
 
 export class UI {
   el: HTMLElement; private acts: (a: string) => void; private main: HTMLElement; private over: HTMLElement; private last: Partial<Record<string, string | number | boolean>> = {}; private $: Record<string, HTMLElement> = {};
@@ -70,18 +74,20 @@ export class UI {
   flash(color: string) { const f = this.$.fl; if (!f) return; f.style.setProperty('--fc', color); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on'))); }
   hint(k: Key | null, arrows = false) { if (this.$.hi) this.$.hi.innerHTML = k ? `${arrows ? `<div class="sides">${I.left}${I.right}</div>` : ''}<div class="hint">${t(k)}</div>` : ''; }
   close() { this.over.innerHTML = ''; }
-  toast(k: Key) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k); this.el.append(d); setTimeout(() => d.remove(), 1900); }
+  toast(k: Key, more = '') { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k) + more; this.el.append(d); setTimeout(() => d.remove(), 1900); }
   pause(tasks: TaskRow[]) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${btn('resume', t('resume'), 'big')}${btn('settings', t('settings'), 'dark')}${btn('garage', t('garage'), 'dark')}</div></div>`; }
   result(r: Result) {
-    this.over.innerHTML = `<div class="dlg"><div class="box res"><h1>${t(r.busted ? 'busted' : 'over')}</h1><div class="big-n">${num(r.score)}</div>
+    this.over.innerHTML = `<div class="dlg"><div class="box res"><h1>${t(r.busted ? 'busted' : 'over')}</h1><div class="big-n">${num(r.score)}</div>${r.won.length ? `<div class="won">${t('newCar')}: <b>${r.won.map(carName).join(', ')}</b></div>` : ''}
       <div class="sub ${r.record ? 'rec' : ''}">${r.record ? t('record') : `${t('best')}: ${num(r.best)} · ${t('toBest')}: ${num(r.best - r.score)}`}</div>
-      <div class="rl"><div class="row"><span>${t('coins')}</span><span>${coin}+${num(r.coins)}</span></div><div class="row"><span>${t('passes')}</span><span>${r.passes}</span></div><div class="row"><span>${t('top')}</span><span>${Math.round(r.top)} ${t('kmh')}</span></div>${taskList(r.tasks)}</div>
-      <div class="rr">${btn('again', t('again'), 'big')}${r.canContinue ? btn('continue', '▶ ' + t('contAd'), 'blue') : ''}${r.canDouble && r.coins > 0 ? btn('double', '▶ ' + t('dblAd'), 'blue') : ''}${btn('garage', t('garage'), 'dark')}</div></div></div>`;
+      <div class="rl"><div class="row"><span>${t('coins')}</span><span>${coin}+${num(r.coins)}</span></div><div class="pair"><div class="row"><span>${t('passes')}</span><span>${r.passes}</span></div><div class="row"><span>${t('speed')}</span><span>${Math.round(r.top)} ${t('kmh')}</span></div></div>${taskList(r.tasks)}</div>
+      <div class="rr">${btn('again', t('again'), 'big')}${r.canContinue ? btn('continue', '▶ ' + t('contAd'), 'blue') : ''}${r.canDouble && r.coins > 0 ? btn('double', '▶ ' + t('dblAd'), 'blue') : ''}${btn('garage', t('garage'), 'dark')}</div>${r.next && !r.won.length ? `<div class="nx"><small>${t('nextCar')}: ${carName(r.next)}</small>${goalList(r.goals)}</div>` : ''}</div></div>`;
   }
-  settings(s: Save) {
+  settings(s: Save, wipe: boolean) {
     const seg = (a: string, cur: number, l: string[]) => `<span class="seg">${l.map((x, i) => btn(`${a}:${i}`, x, i === cur ? '' : 'dark')).join('')}</span>`;
-    this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="row"><span>${t('quality')}</span>${seg('q', s.quality, [t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div><div class="row"><span>${t('shake')}</span>${seg('shake', s.shake ? 0 : 1, [t('on'), t('off')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div><div class="row"><span>${t('vib')}</span>${seg('vib', s.vib ? 0 : 1, [t('on'), t('off')])}</div>` : ''}${btn('credits', t('credits'), 'dark')}${btn('back', t('back'))}</div></div>`;
+    this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="row"><span>${t('quality')}</span>${seg('q', s.quality, [t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div><div class="row"><span>${t('shake')}</span>${seg('shake', s.shake ? 0 : 1, [t('on'), t('off')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div><div class="row"><span>${t('vib')}</span>${seg('vib', s.vib ? 0 : 1, [t('on'), t('off')])}</div>` : ''}<div class="two">${btn('credits', t('credits'), 'dark')}${wipe ? btn('wipe', t('wipe'), 'dark') : ''}</div>${btn('back', t('back'))}</div></div>`;
   }
+  /** Переспрашивает перед сбросом */
+  wipe() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('wipeAsk')}</h1><div class="note ask">${t('wipeText')}</div>${btn('wipeyes', t('wipeYes'), 'dark')}${btn('back', t('back'))}</div></div>`; }
   /** Выбор карты: каждая показана сверху */
   maps(s: Save, own: boolean) {
     this.over.innerHTML = `<div class="dlg solid"><div class="pick"><h1>${t('pickMap')}</h1><div class="mapg">${([0, 1, 2, 3] as const).map((m) => `<button class="mapc ${s.map === m ? 'on' : ''}" data-a="map:${m}" aria-pressed="${s.map === m}">${top(m)}<b>${t(`map${m}`)}</b><small>${t(`mapd${m}`)}${m === 3 && s.lap ? ` · ${t('bestIs').toLowerCase()} ${clock(s.lap / 1000)}` : ''}</small></button>`).join('')}</div><div class="gor">${btn('back', t('done'), 'dark')}${own ? btn('start', t('start'), 'big') : ''}</div></div></div>`;
@@ -126,7 +132,7 @@ export class UI {
       <div class="stats">${st('speed', 1 + (sp.top - 200) / 15, '#37b6ff')}${st('handling', (c.side - 1.1) * 14 + up.handling * 0.8, 'var(--green)')}${st('slide', c.slide * 6, 'var(--y)')}${st('armor', 4 + up.armor, 'var(--red)')}</div>
       <div class="p spec"><span style="display:block">${sp.hp} ${t('hp')} · ${sp.top} ${t('kmh')} · ${sp.t100.toFixed(1)} ${t('sec100')} · ${t(c.rear === 1 ? 'rwd' : c.rear ? 'awd' : 'fwd')}</span></div>
       <div class="sw">${c.colors.map((x, k) => `<button data-a="color:${k}" class="${own && own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`).join('')}</div>
-      ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="p" style="padding:.7em 1em"><span style="display:block">${t('buyFirst')}</span></div>`}</div>
+      ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="nx"><small>${t('toOpen')}</small>${goalList(goalRows(c.id, s))}</div>`}</div>
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
       ${tasks.length ? `<div class="gt"><small>${t('tasks')}</small>${taskList(tasks)}</div>` : ''}
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>

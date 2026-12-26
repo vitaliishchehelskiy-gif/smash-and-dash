@@ -123,3 +123,12 @@ h1{margin:0;font-size:2.3em;line-height:1;text-align:center;text-transform:upper
 @media (min-aspect-ratio:1/1){.mapg{grid-template-columns:repeat(4,min(22.5vw,24em))}}
 .pick .gor{gap:.6em}.chase.lap{left:40%;background:#0a0d15d9;animation:none}.chase.lap span{min-width:3.4em;font-variant-numeric:tabular-nums;color:var(--y)}
 @media (max-aspect-ratio:1/1){.chase.lap{left:50%}.mapg{grid-template-columns:repeat(2,44vw)}.pick .gor{flex-direction:row}.go .mapb{width:7.6em}}
+
+/* Цели, за которые открывается машина */
+.nx>small{display:block;font-size:.82em;margin:.1em 0 .4em;color:#dfe4ee;text-shadow:0 1px 4px #000}.goals .tk i{background:#37b6ff40}.goals .tk b{color:#8fd6ff}.goals .tk.ok b{color:#fff}
+.won{justify-self:center;text-align:center;background:var(--green);color:#fff;padding:.35em 1.2em;font-size:1.25em;transform:skewX(var(--sk));animation:pop .4s 2}.won b{text-transform:uppercase}
+.two{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.8em}
+.pair{display:grid;grid-template-columns:2fr 3fr;gap:.45em}.pair .row{white-space:nowrap;gap:.5em}
+@media (min-aspect-ratio:1/1){.res>.won,.res>.nx{grid-column:1/-1}.res .goals{grid-template-columns:1fr 1fr;gap:.45em}.res .goals .tk{padding:.36em .8em}}
+@media (max-aspect-ratio:1/1){.res>.nx{order:1}.res>.rr{order:2}}
+.note.ask{font-size:1.05em;line-height:1.35;text-align:center;margin-bottom:.4em}

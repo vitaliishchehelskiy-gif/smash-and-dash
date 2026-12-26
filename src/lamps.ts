@@ -75,8 +75,9 @@ export function splitTails(root: THREE.Object3D) {
 const P = new THREE.Vector3(), N = new THREE.Vector3();
 export interface Glow { x: number; y: number; z: number; size: number; r: number; g: number; b: number; a: number; /** насколько метров ближе к камере рисовать, чтобы кузов не резал ореол */ pull?: number }
 /** Кладёт свет точек в список. Отвернувшееся от камеры стекло не светит. m — матрица кузова, k — сила */
-export function shine(out: Glow[], list: Spot[], m: THREE.Matrix4, eye: THREE.Vector3, [r, g, b]: readonly number[], k: number, spread = 1) {
+export function shine(out: Glow[], list: Spot[], m: THREE.Matrix4, eye: THREE.Vector3, [r, g, b]: readonly number[], k: number, spread = 1, dark = 0) {
   for (const s of list) {
+    if (dark && dark & (1 << ((s.p.x > 0 ? 1 : 0) + (s.p.z > 0 ? 2 : 0)))) continue; // эта фара разбита
     P.copy(s.p).applyMatrix4(m); N.copy(s.n).transformDirection(m); const x = eye.x - P.x, y = eye.y - P.y, z = eye.z - P.z, d = Math.hypot(x, y, z) || 1, c = (N.x * x + N.y * y + N.z * z) / d, f = Math.min(1, Math.max(0, (c + 0.05) / 0.5)), a = k * f; if (a < 0.01) continue;
     const q = { x: P.x, y: P.y, z: P.z, r, g, b, pull: 0.3 }; out.push({ ...q, size: CORE, a: a * s.w }, { ...q, size: HALO * spread, a: a * s.h * 0.34 });
   }
