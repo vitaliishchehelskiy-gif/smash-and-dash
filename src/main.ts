@@ -10,6 +10,8 @@ import { clamp, lerp, makeRng } from './rng.ts';
 import type { Frame, Road } from './road.ts';
 import { makeRoad } from './circuit.ts';
 import { Sim, type Input, type Touch, type Traffic } from './sim.ts';
+import { grassMap } from './surface.ts';
+import { woods } from './trees.ts';
 import { makeSky, World } from './world.ts';
 import { photosReady, skyReady } from './tex.ts';
 import { airCube, shineCube } from './air.ts';
@@ -487,26 +489,26 @@ function tick(now: number, draw: boolean) {
     if (save.quality === 2 && post) post.render(real, mode === 'run' ? clamp((sim.v - 40) / 70, 0, 0.35) + (sim.nitroT > 0 ? 0.65 : 0) : 0); else renderer.render(scene, camera); }
 }
 
+const START = ['sedan', 'minivan', 'pickup'];
 async function boot() {
   const lang = await sdk.language(); let got = 0; const all = 7, part1 = <V>(p: Promise<V>) => p.then((v) => { const k = 0.1 + (0.9 * ++got) / all; ui.loading(k); sdk.progress(k); return v; });
   setLang(lang); document.documentElement.lang = language(); document.title = language() === 'ru' && !PG ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading(0.1);
-  const [raw] = await Promise.all([part1(sdk.load()), part1(skyReady())]);
-  save = parse(raw); ui.layout(!desk(), !!save.pad); ui.ads = sdk.canReward(); sound.prefs(save.snd, save.mus);
+  const sky = part1(skyReady()); save = parse(await part1(sdk.load())); ui.layout(!desk(), !!save.pad); ui.ads = sdk.canReward(); sound.prefs(save.snd, save.mus);
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
   if (save.autoQ) { // сниженная автоматически графика через несколько запусков пробует подняться на ступень, но не выше, чем потянет видеочип
     const top = guess(renderer.getContext()); if (save.quality < top) { if (save.hold) save.hold--; else save.quality++; } else save.quality = top;
   }
   tier.q = save.quality;
+  // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне. Качаются вместе с небом, до постройки мира: иначе сеть всё это время простаивает
+  const own = save.owned[save.car]?.tune.t.rim, cars = Promise.all([part1(loadModel(save.car)), part1<unknown>(own ? loadRim(own).catch(() => null) : Promise.resolve()), part1(Promise.all(START.map((id) => loadModel('traffic/' + id))))]); cars.catch(() => { /* ошибку покажет ожидание ниже */ }); woods(); grassMap();
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (mode === 'run') pause(); });
-  scene.add(camera);
+  scene.add(camera); await sky;
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
   applyMap(); resize(); addEventListener('resize', resize);
   sdk.lifecycle(suspend, resume); sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
-  // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне
-  const own = save.owned[save.car]?.tune.t.rim;
-  await Promise.all([part1(loadModel(save.car)), part1<unknown>(own ? loadRim(own).catch(() => null) : Promise.resolve()), part1(traffic.load(['sedan', 'minivan', 'pickup'])), part1(photosReady())]); await part1(setCar(save.car));
+  await Promise.all([cars, part1(photosReady())]); await traffic.load(START); await part1(setCar(save.car));
   startRun(); applyQuality(); if (save.quality < 1) traffic.warm(); drawRun(0.016, false); view.compile(() => renderer.compile(scene, camera)); begun = true; wake(); if (inYT) sound.unlock(); sdk.ready(); if (save.best) sdk.score(save.best); // на YouTube звук включается сразу, без первого касания
   // На слабом телефоне остальные машины только скачиваются: разбирать их посреди заезда — рывки и лишняя память
   void (async () => {
