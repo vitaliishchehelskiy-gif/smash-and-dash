@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { CARS, DRIVE_MAX, PRESETS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
-import { inYT, sdk } from './sdk.ts';
+import { inYT, PG, sdk } from './sdk.ts';
 import { clock, lang as language, num, setLang, t } from './i18n.ts';
 import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
 import { newCar, parse, restart, store, type Save, type Sum } from './save.ts';
@@ -59,6 +59,7 @@ const press = (e: PointerEvent, el: HTMLElement) => { pads.set(e.pointerId, el.d
 const forceOf = (p: string) => { let k = 0; for (const [id, v] of pads) if (v === p) k = Math.max(k, force.get(id) ?? 1); return k; };
 const buzz = (ms: number) => { if (ui.touch && save.vib && navigator.userActivation?.hasBeenActive) try { navigator.vibrate?.(ms); } catch { /* нет вибромотора */ } };
 /** Раскладка: на телефоне руль и педали, на компьютере кнопки с клавишами. Ноутбук с сенсором переключается сам */
+const desk = () => !(sdk.touch() ?? !fine.matches);
 function layout(touch: boolean) { if (ui.touch === touch && ui.arrows === !!save.pad) return; ui.layout(touch, !!save.pad); if (mode === 'run' || mode === 'pause') { ui.hud(rows(true)); const k = hintK; if (k) ui.hint(k as Parameters<UI['hint']>[0]); } }
 const held1 = (p: string) => { for (const v of pads.values()) if (v === p) return true; return false; };
 addEventListener('pointerdown', (e) => {
@@ -92,10 +93,10 @@ for (const n of ['contextmenu', 'gesturestart', 'selectstart']) document.addEven
 document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.dlg,.scroll')) e.preventDefault(); }, { passive: false });
 addEventListener('keydown', (e) => {
   if (held) return; // площадка попросила паузу
-  if (e.target instanceof HTMLInputElement) { if (e.code === 'Escape' || e.code === 'Enter') e.target.blur(); return; } // печатают номер
-  if (e.code === 'Escape') { if (!e.repeat) escape(); return; } // без preventDefault: Esc нужен YouTube
+  if (e.target instanceof HTMLInputElement) { if (e.code === 'Enter' || (!PG && e.code === 'Escape')) e.target.blur(); return; } // печатают номер
+  if (!PG && e.code === 'Escape') { if (!e.repeat) escape(); return; } // без preventDefault: Esc нужен YouTube; в Playgama он занят выходом из полного экрана
   if (/^(Arrow|Space)/.test(e.code) && mode === 'run') e.preventDefault();
-  sound.unlock(); keys.add(e.code); if (fine.matches && !e.repeat && /^(Key[WASD]|Arrow|Space|Shift)/.test(e.code)) layout(false);
+  sound.unlock(); keys.add(e.code); if (desk() && !e.repeat && /^(Key[WASD]|Arrow|Space|Shift)/.test(e.code)) layout(false);
   if (e.repeat) return;
   if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') nitroTap = true;
   if (e.code === 'KeyC' && mode === 'run') void action('cam');
@@ -140,22 +141,23 @@ function startRun() {
   sim = new Sim(road, carDef(id), own.up, makeRng(seed + 7), save.runs === 0, own.set); newTasks(); runTasks = save.tasks.filter((x) => !road.lap || onTrack(x)).map((task) => ({ task, done: false })); sound.engine(id);
   world.setRoad(road, seed); view.repair(); view.ready(); fx.clear(); revived = counted = false; bonus = banked = 0; recordBefore = save.best; sumWas = { ...save.sum }; won = [];
   shake = 0; stand = 0; acc = 0; pitch = roll = heave = 0; sim.veh.susp.rough = ROUGH[save.map] ?? 0.004; chaseReady = false; camYaw = camSide = 0; hintT = 0; hintK = null; crackLevel = 0; drawCracks(); resetInput();
-  ui.close(); ui.hud(rows(true)); mode = 'run';
+  ui.close(); ui.hud(rows(true)); mode = 'run'; sound.play('race'); sdk.level('started');
 }
-function pause() { if (mode !== 'run') return; mode = 'pause'; resetInput(); ui.pause(rows(true)); }
+const loud = () => save.snd || save.mus, showPause = () => ui.pause(rows(true), loud());
+function pause() { if (mode !== 'run') return; mode = 'pause'; resetInput(); showPause(); sdk.level('paused'); }
 /** Сделано до заезда: заезд может засчитаться дважды, если его продолжили. won — машины, открытые в нём */
 let sumWas: Sum = { near: 0, slide: 0, flee: 0 }, won: string[] = [];
 /** Засчитывает заезд: монеты, рекорд, счётчик. После продолжения добавляет только разницу. ended — заезд кончился, а не прерван площадкой */
 function settle(ended = true) {
   const total = Math.floor(sim.score); save.coins += sim.coins - banked; banked = sim.coins;
   if (ended && !counted) { counted = true; save.runs++; }
-  const w = sumWas; save.sum = { near: w.near + sim.nearCount, slide: w.slide + Math.floor(sim.stat.slide), flee: w.flee + sim.police.escaped }; const got = award(save); if (got.length) { won.push(...got); sound.buy(); }
+  const w = sumWas; save.sum = { near: w.near + sim.nearCount, slide: w.slide + Math.floor(sim.stat.slide), flee: w.flee + sim.police.escaped }; const got = award(save); if (got.length) { won.push(...got); sound.buy(); sdk.joy(); }
   if (total > save.best) { save.best = total; sdk.score(total); }
   store(save);
 }
-function finish() { mode = 'result'; resetInput(); hint(null); settle(); ui.spin(); showResult(); }
+function finish() { mode = 'result'; resetInput(); hint(null); settle(); adSeen = false; ui.spin(); showResult(); sdk.level('failed'); if (Math.floor(sim.score) > recordBefore) sdk.joy(); }
 const showResult = () => ui.result({ score: sim.score, best: Math.max(recordBefore, save.best), record: Math.floor(sim.score) > recordBefore, coins: banked + bonus, passes: sim.nearCount, top: sim.maxSpeed * 3.6, canContinue: !revived, canMult: !bonus, ride, busted: sim.busted, tasks: rows(true), won, next: ride && !save.owned[ride] ? ride : nextCar(save), goals: goalRows(ride && !save.owned[ride] ? ride : nextCar(save), save) });
-async function toGarage() { const shown = ride; ride = ''; newTasks(); store(save); mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); const id = won.at(-1); if (id) { save.car = id; ui.toast('newCar', ': ' + carDef(id).name[language()]); } won = []; gIndex = CARS.findIndex((c) => c.id === (id || shown || save.car)); await showCar(0); }
+async function toGarage() { sound.play('garage'); const shown = ride; ride = ''; newTasks(); store(save); mode = 'garage'; tune = null; ui.close(); cracks.style.display = 'none'; world.setRoad(garageRoad, 4); traffic.sync([], () => {}); fx.clear(); const id = won.at(-1); if (id) { save.car = id; ui.toast('newCar', ': ' + carDef(id).name[language()]); } won = []; gIndex = CARS.findIndex((c) => c.id === (id || shown || save.car)); await showCar(0); }
 /** Открыта страница «Настройка» */
 let setting = false;
 let carReq = 0;
@@ -166,25 +168,26 @@ async function showCar(step: number) {
   if (req !== carReq || mode !== 'garage') return;
   await setCar(id); if (save.owned[id]) save.car = id;
 }
-/** Межстраничная реклама: после заезда, не чаще 1 раза в 3 заезда и не после первого */
-async function betweenRuns() { runsSinceAd++; if (save.runs > 1 && runsSinceAd >= 3) { runsSinceAd = 0; await sdk.interstitial(); } }
-async function ad(id: string, ok: () => void) { const won = await sdk.rewarded(id); if (!won) return ui.toast('adFail'); runsSinceAd = 0; ok(); } // после ролика за награду обычная реклама подождёт
+/** Межстраничная реклама: после заезда, не чаще 1 раза в 3 заезда и не после первого. В Playgama паузы между роликами считает сама площадка, поэтому там спрашиваем каждый раз, кроме экрана, где только что смотрели ролик за награду */
+let adSeen = false;
+async function betweenRuns() { if (PG) { if (save.runs > 1 && !adSeen) await sdk.interstitial(); adSeen = false; return; } runsSinceAd++; if (save.runs > 1 && runsSinceAd >= 3) { runsSinceAd = 0; await sdk.interstitial(); } }
+async function ad(id: string, ok: () => void) { const won = await sdk.rewarded(id); if (!won) return ui.toast('adFail'); runsSinceAd = 0; adSeen = true; ok(); } // после ролика за награду обычная реклама подождёт
 /** Рисует гараж или открытую страницу тюнинга заново: изменились монеты */
 async function redraw() { if (setting) ui.setup(CARS[gIndex].id, save); else if (tune === 'plate') ui.plate(save, view.def.id, setPlate); else if (tune) await fitItem(tryId); else if (tune === '') ui.tuning(CARS[gIndex].id, save); else ui.garage(gIndex, save, rows(false)); }
 /** Не хватает монет: вместо отказа предлагает подарок, а у закрытой машины — и поездку. need — цена */
 let need = 0;
-function shortOf(price: number) { need = price; sound.deny(); const car = CARS[gIndex], more = price - save.coins, free = tune === null && !save.owned[car.id] ? car.id : ''; if (!giftOf(save.gift).pay && !free) { ui.toast('noCoins'); return; } dialog = 'short'; ui.short(more, save, free); }
+function shortOf(price: number) { need = price; sound.deny(); const car = CARS[gIndex], more = price - save.coins, free = tune === null && !save.owned[car.id] ? car.id : ''; if (!ui.ads || (!giftOf(save.gift).pay && !free)) { ui.toast('noCoins'); return; } dialog = 'short'; ui.short(more, save, free); }
 
 async function action(a: string) {
   if (adBusy || held) return; const [k, v] = a.split(':'); sound.click(); adBusy = true;
   try {
     switch (k) {
       case 'pause': pause(); break;
-      case 'resume': ui.close(); mode = 'run'; last = performance.now(); break;
+      case 'resume': ui.close(); mode = 'run'; last = performance.now(); sdk.level('resumed'); break;
       case 'again': await betweenRuns(); ride = ''; await setCar(save.car); startRun(); break;
-      case 'garage': if (mode === 'pause') settle(); else if (mode === 'result') await betweenRuns(); await toGarage(); break;
+      case 'garage': if (mode === 'pause') { settle(); adSeen = false; if (PG) await betweenRuns(); } else if (mode === 'result') await betweenRuns(); await toGarage(); break;
       case 'start': { if (dialog === 'maps') back(); const id = CARS[gIndex].id; if (!save.owned[id]) break; ride = ''; await setCar(id); save.car = id; store(save); startRun(); break; }
-      case 'continue': await ad('continue-run', () => { revived = true; sim.revive(); ui.close(); crackLevel = 2; drawCracks(); mode = 'run'; last = performance.now(); }); break;
+      case 'continue': await ad('continue-run', () => { revived = true; sim.revive(); ui.close(); crackLevel = 2; drawCracks(); mode = 'run'; last = performance.now(); sdk.level('started'); }); break;
       case 'mult': { const k = ui.stop(); if (bonus || k < 2) break; await ad('multiply-coins', () => { bonus = banked * (k - 1); save.coins += bonus; store(save); sound.buy(); showResult(); }); break; }
       case 'gift': { const g = giftOf(save.gift); if (mode !== 'garage' || !g.pay) break; let got = false; await ad('daily-gift', () => { got = true; save.gift = giftTaken(save.gift); save.coins += g.pay; store(save); sound.buy(); ui.toast('gotCoins', ': ' + num(g.pay)); }); if (!got) break; await redraw(); if (dialog === 'short') { if (save.coins >= need) back(); else shortOf(need); } break; }
       case 'ride': { const id = CARS[gIndex].id; if (mode !== 'garage' || save.owned[id]) break; await ad('test-drive', () => { ride = id; }); if (!ride) break; if (dialog === 'short') back(); await setCar(id); startRun(); break; }
@@ -215,14 +218,18 @@ async function action(a: string) {
       case 'q': save.quality = +v - 1; save.autoQ = false; applyQuality(); store(save); openSettings(); break;
       case 'cam': save.cam = v === undefined ? (save.cam === 3 ? 1 : 3) : v === '1' ? 3 : 1; chaseReady = false; showCracks(); store(save); if (v !== undefined) openSettings(); break;
       case 'pad': save.pad = v === '1' ? 1 : 0; layout(ui.touch); store(save); openSettings(); break;
-      case 'vib': save.vib = v === '0'; store(save); buzz(30); openSettings(); break;
-      case 'shake': save.shake = v === '0'; store(save); openSettings(); break;
+      case 'vib': save.vib = !save.vib; store(save); buzz(30); openSettings(); break;
+      case 'snd': case 'mus': save[k] = !save[k]; tone(); openSettings(); break;
+      case 'mute': save.snd = save.mus = !loud(); tone(); if (mode === 'pause') showPause(); break;
+      case 'shake': save.shake = !save.shake; store(save); openSettings(); break;
     }
   } catch (e) { console.error(e); sdk.error(); } finally { adBusy = false; }
 }
+/** Выбор игрока, что слышно */
+const tone = () => { sound.prefs(save.snd, save.mus); store(save); };
 const openSettings = () => ui.settings(save, settingsFrom === 'garage');
 let mapWas = 0;
-function back() { if (dialog === 'short') { dialog = 'none'; ui.close(); } else if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') ui.pause(rows(true)); else ui.close(); } }
+function back() { if (dialog === 'short') { dialog = 'none'; ui.close(); } else if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') showPause(); else ui.close(); } }
 function escape() { if (adBusy) return; if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
 
 /* ---------- графика ---------- */
@@ -481,9 +488,10 @@ function tick(now: number, draw: boolean) {
 }
 
 async function boot() {
-  const [raw, lang] = await Promise.all([sdk.load(), sdk.language(), skyReady()]);
-  save = parse(raw);
-  ui.layout(!fine.matches, !!save.pad); setLang(lang); document.documentElement.lang = language(); document.title = language() === 'ru' ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading();
+  const lang = await sdk.language(); let got = 0; const all = 7, part1 = <V>(p: Promise<V>) => p.then((v) => { const k = 0.1 + (0.9 * ++got) / all; ui.loading(k); sdk.progress(k); return v; });
+  setLang(lang); document.documentElement.lang = language(); document.title = language() === 'ru' && !PG ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading(0.1);
+  const [raw] = await Promise.all([part1(sdk.load()), part1(skyReady())]);
+  save = parse(raw); ui.layout(!desk(), !!save.pad); ui.ads = sdk.canReward(); sound.prefs(save.snd, save.mus);
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
   if (save.autoQ) { // сниженная автоматически графика через несколько запусков пробует подняться на ступень, но не выше, чем потянет видеочип
     const top = guess(renderer.getContext()); if (save.quality < top) { if (save.hold) save.hold--; else save.quality++; } else save.quality = top;
@@ -497,10 +505,12 @@ async function boot() {
   sdk.lifecycle(suspend, resume); sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
   // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне
-  await Promise.all([setCar(save.car), traffic.load(['sedan', 'minivan', 'pickup']), photosReady()]);
+  const own = save.owned[save.car]?.tune.t.rim;
+  await Promise.all([part1(loadModel(save.car)), part1<unknown>(own ? loadRim(own).catch(() => null) : Promise.resolve()), part1(traffic.load(['sedan', 'minivan', 'pickup'])), part1(photosReady())]); await part1(setCar(save.car));
   startRun(); applyQuality(); if (save.quality < 1) traffic.warm(); drawRun(0.016, false); view.compile(() => renderer.compile(scene, camera)); begun = true; wake(); if (inYT) sound.unlock(); sdk.ready(); if (save.best) sdk.score(save.best); // на YouTube звук включается сразу, без первого касания
   // На слабом телефоне остальные машины только скачиваются: разбирать их посреди заезда — рывки и лишняя память
   void (async () => {
+    await sound.load(awake);
     for (const id of ['hatchback', 'wagon', 'suv']) { await awake(); await traffic.load([id]); }
     for (const { id } of CARS) { await awake(); await (save.quality > 0 ? loadModel(id) : fetch(`./models/${id}.glb`).then((r) => r.blob())); }
   })().catch(() => sdk.warn());

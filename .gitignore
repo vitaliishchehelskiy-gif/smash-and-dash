@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-youtube
+dist-playgama
 .claude
 # Исходные модели и личные файлы остаются только на компьютере
 /models/

@@ -22,7 +22,7 @@ npm install
 npm run dev
 ```
 
-Сборка для сайта: `npm run build` (папка `dist`), для YouTube Playables: `npm run build:yt` (папка `dist-youtube`), проверки: `npm test`.
+Сборка для сайта: `npm run build` (папка `dist`), для YouTube Playables: `npm run build:yt` (папка `dist-youtube`), для Playgama: `npm run build:pg` (папка `dist-playgama`, её содержимое и есть архив для кабинета; настройки рекламы — `playgama/playgama-bridge-config.json`), проверки: `npm test`.
 
 ## Природа
 

@@ -136,4 +136,11 @@ export const CREDITS = [
   { title: 'Blade wheel', author: 'svzvx', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/bc3b7672b6764266a74ba7ccf3308741' },
   { title: 'Mesh wheel', author: 'MrGlebister', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/6314825ed17d4cfe853050b6be084464' },
   { title: 'Petal wheel', author: 'jonver87', license: 'CC BY 4.0', src: 'sketchfab.com/3d-models/641a37e731194b3e8fdd18e6a9b1e6d9' },
+  { title: 'Party Sector, The 9th Circle (music)', author: 'Joth', license: 'CC0', src: 'opengameart.org/content/party-sector' },
+  { title: 'Car Tire Squeal Skid Loop', author: 'Tom Haigh, Iwan Gabovitch', license: 'CC BY 3.0', src: 'opengameart.org/content/car-tire-squeal-skid-loop' },
+  { title: 'Car Accelerating', author: 'SnapJunkie', license: 'CC BY 3.0', src: 'soundbible.com/1456-Car-Accelerating.html' },
+  { title: 'SFX Kit', author: 'Wyzowl', license: 'CC0', src: 'github.com/wyzowl/sfx-kit' },
+  { title: 'Impact, RPG and other sounds', author: 'Kenney, OpenGameArt and freesound authors', license: 'CC0', src: 'npmjs.com/package/game-sound-effects' },
+  { title: 'Nitro (freesound 166542)', author: 'Nic3_one', license: 'CC0', src: 'freesound.org/people/Nic3_one/sounds/166542' },
+  { title: 'Gear and bang sounds', author: 'Trigger Rally', license: 'CC0', src: 'trigger-rally.sourceforge.net' },
 ];

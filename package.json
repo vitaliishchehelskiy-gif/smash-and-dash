@@ -1,7 +1,7 @@
 {
   "name": "smash-and-dash",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "models": "node tools/prep-models.mjs",
@@ -10,6 +10,7 @@
     "test": "node --test tests/",
     "build": "tsc --noEmit && vite build && node tools/check-build.mjs",
     "build:yt": "tsc --noEmit && vite build --mode youtube && node tools/check-build.mjs dist-youtube",
+    "build:pg": "tsc --noEmit && vite build --mode playgama && node tools/check-build.mjs dist-playgama",
     "preview": "vite preview"
   },
   "dependencies": {

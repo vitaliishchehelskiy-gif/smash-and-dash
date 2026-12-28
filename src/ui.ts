@@ -5,11 +5,12 @@ import { ART, DEFS, WHEEL } from './controls.ts';
 import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item } from './parts.ts';
 import { giftOf, GIFTS, multAt, needle, SCALE } from './offers.ts';
 import type { Save } from './save.ts';
+import { PG } from './sdk.ts';
 import { goalRows, type GoalRow } from './unlock.ts';
 import { specs } from './vehicle.ts';
 
 const S = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const I = { gas: S('M8 2h7l1 13H8zM6 17h12v2H6zM10 5h3v1.500h-3zM10 8.500h3V10h-3zM10 12h3v1.500h-3z'), brake: S('M4 7h16v8H4zM10.500 1h3v5h-3zM7 9.500h2V13H7zM11 9.500h2V13h-2zM15 9.500h2V13h-2zM6 18h12v2H6z'), cam: S('M4 7h3.500l1.500-2.500h6L16.500 7H20a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 20 19H4a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 4 7zm8 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'), pause: S('M6 4h4v16H6zM14 4h4v16h-4z'), gear: S('M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.500h-4l-.4 2.500a7.500 7.500 0 0 0-1.700 1l-2.400-1-2 3.400 2 1.600a7.600 7.600 0 0 0 0 2l-2 1.600 2 3.400 2.400-1a7.500 7.500 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.500 7.500 0 0 0 1.700-1l2.400 1 2-3.400zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z'), left: S('M16 3 7 12l9 9 2.500-2.500L12 12l6.500-6.500z'), right: S('M8 3l9 9-9 9-2.500-2.500L12 12 5.500 5.500z'), nitro: S('M13 2 4 14h6l-1 8 9-12h-6z'), drift: S('M3 17c4 0 5-2 6-5s3-6 8-6V3l5 4.500L17 12V9c-3 0-4 1.500-5 4.500S9 20 3 20zM3 11c2 0 3-.8 3.600-2.500L8.800 10C7.800 12.500 6 14 3 14z') };
+const I = { gas: S('M8 2h7l1 13H8zM6 17h12v2H6zM10 5h3v1.500h-3zM10 8.500h3V10h-3zM10 12h3v1.500h-3z'), brake: S('M4 7h16v8H4zM10.500 1h3v5h-3zM7 9.500h2V13H7zM11 9.500h2V13h-2zM15 9.500h2V13h-2zM6 18h12v2H6z'), cam: S('M4 7h3.500l1.500-2.500h6L16.500 7H20a1.500 1.500 0 0 1 1.500 1.500v9A1.500 1.500 0 0 1 20 19H4a1.500 1.500 0 0 1-1.500-1.500v-9A1.500 1.500 0 0 1 4 7zm8 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8z'), pause: S('M6 4h4v16H6zM14 4h4v16h-4z'), loud: S('M3 9h4l6-5v16l-6-5H3zM15.500 8.200a5.500 5.500 0 0 1 0 7.600zM15.500 4a9 9 0 0 1 0 16v-2.200a7 7 0 0 0 0-11.600z'), mute: S('M3 9h4l6-5v16l-6-5H3zM15 9.900 16.400 8.500l2.100 2.100 2.100-2.100L22 9.900 19.900 12l2.100 2.100-1.400 1.400-2.100-2.100-2.100 2.100L15 14.100l2.100-2.100z'), gear: S('M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.500h-4l-.4 2.500a7.500 7.500 0 0 0-1.700 1l-2.400-1-2 3.400 2 1.600a7.600 7.600 0 0 0 0 2l-2 1.600 2 3.400 2.400-1a7.500 7.500 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.500 7.500 0 0 0 1.700-1l2.400 1 2-3.400zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z'), left: S('M16 3 7 12l9 9 2.500-2.500L12 12l6.500-6.500z'), right: S('M8 3l9 9-9 9-2.500-2.500L12 12 5.500 5.500z'), nitro: S('M13 2 4 14h6l-1 8 9-12h-6z'), drift: S('M3 17c4 0 5-2 6-5s3-6 8-6V3l5 4.500L17 12V9c-3 0-4 1.500-5 4.500S9 20 3 20zM3 11c2 0 3-.8 3.600-2.500L8.800 10C7.800 12.500 6 14 3 14z') };
 const btn = (id: string, label: string, cls = '') => `<button class="btn ${cls}" data-a="${id}"><span>${label}</span></button>`;
 const AD = S('M3 4h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm7 3.500v7l6-3.500zM8 20h8v1.500H8z'), BOX = '<svg class="gb" viewBox="0 0 48 48" aria-hidden="true"><path d="M7 21h34v22H7z" fill="#e8402c"/><path d="M7 21h34v5H7z" fill="#b92c1c"/><path d="M4 13h40v9H4z" fill="#ff5a42"/><path d="M20 13h8v30h-8z" fill="#ffd23c"/><path d="M20 22h8v4h-8z" fill="#d9a30c"/><path d="M24 13C14 14 9 9 12 6s9-1 12 7c3-8 9-10 12-7s-2 8-12 7z" fill="none" stroke="#ffd23c" stroke-width="3.500" stroke-linejoin="round"/></svg>';
 /** Кнопка с рекламой: всегда сказано, что будет реклама и что за неё дают */
@@ -26,13 +27,20 @@ const taskList = (l: TaskRow[], cls = '') => (l.length ? `<div class="tasks ${cl
 const goalList = (l: GoalRow[]) => `<div class="tasks goals">${l.map((x) => `<div class="tk ${x.ok ? 'ok' : ''}"><span>${x.ok ? '✓ ' : ''}${x.text}</span><b>${x.now}</b><i style="width:${Math.round(x.k * 100)}%"></i></div>`).join('')}</div>`;
 const carName = (id: string) => CARS.find((c) => c.id === id)!.name[lang()];
 
+export const loader = (k: number) => `<div class="load"><div>${t('loading')}…<i style="--k:${k}"></i></div></div>`;
+/** На компьютере в Playgama: управление только клавишами, на экране одна шкала нитро */
+const GAUGE = () => `<div class="p body ng" id="ng"><small><span>${t('nitro')}</span><span>Shift</span></small><div class="bar" style="--c:#37b6ff">${'<i></i>'.repeat(10)}</div></div>`;
+
 export class UI {
   el: HTMLElement; private acts: (a: string) => void; private main: HTMLElement; private over: HTMLElement; private last: Partial<Record<string, string | number | boolean>> = {}; private $: Record<string, HTMLElement> = {};
   constructor(el: HTMLElement, acts: (a: string) => void) {
-    this.el = el; this.acts = acts; el.innerHTML = '<div id="m"></div><div id="o"></div>'; this.main = el.children[0] as HTMLElement; this.over = el.children[1] as HTMLElement;
+    this.el = el; this.acts = acts; if (!el.children.length) el.innerHTML = '<div id="m"></div><div id="o"></div>'; this.main = el.children[0] as HTMLElement; this.over = el.children[1] as HTMLElement;
     el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-a]'); if (b) this.acts(b.dataset.a!); });
   }
-  loading() { this.main.innerHTML = `<div class="load">${t('loading')}…</div>`; }
+  /** Экран загрузки с полоской: k — сколько готово, 0..1 */
+  loading(k: number) { const b = this.main.querySelector<HTMLElement>('.load i'); if (b) b.style.setProperty('--k', String(k)); else this.main.innerHTML = loader(k); }
+  /** Можно ли предлагать рекламу за награду: где её нет, нет и кнопок */
+  ads = true;
   fatal(k: Key) { this.over.innerHTML = `<div class="load">${t(k)}</div>`; }
   private pads: Record<string, HTMLElement> = {};
   /** Телефонное управление вместо кнопок с клавишами; arrows — стрелки вместо руля */
@@ -48,9 +56,9 @@ export class UI {
     this.main.innerHTML = `<div class="hud"><div class="flash" id="fl"></div><div class="p score"><small>${t('score')}</small><b id="sc">0</b></div><div class="mult"><i id="mu">×1</i><i id="ch" class="c" hidden></i></div>${taskList(tasks, 'run')}<div class="chase" id="cz" hidden><b></b><span></span></div>
       <div class="tr"><div class="p body"><small><span>${t('body')}</span><span id="du">100%</span></small><div class="bar" id="db">${'<i></i>'.repeat(12)}</div></div><button class="p ico" data-a="cam" aria-label="${t('cam')}">${I.cam}</button><button class="p ico" data-a="pause" aria-label="${t('pause')}">${I.pause}</button></div>
       <div class="p speed"><b id="sp">0</b><small>${t('kmh')} · <i id="ge">N</i></small></div>
-      ${this.touch ? this.phone() : `<div class="pads l">${pad('left', I.left)}${pad('right', I.right)}</div><div class="pads r">${pad('nitro', '<div class="fill" id="nf"></div>' + I.nitro, 'Shift')}${pad('drift', I.drift, t('space'))}${pad('brake', I.brake, 'S')}${pad('gas', I.gas, 'W')}</div>`}
+      ${this.touch ? this.phone() : PG ? GAUGE() : `<div class="pads l">${pad('left', I.left)}${pad('right', I.right)}</div><div class="pads r">${pad('nitro', '<div class="fill" id="nf"></div>' + I.nitro, 'Shift')}${pad('drift', I.drift, t('space'))}${pad('brake', I.brake, 'S')}${pad('gas', I.gas, 'W')}</div>`}
       <div class="pops" id="po"></div><div id="hi"></div></div>`;
-    this.$ = Object.fromEntries(['fl', 'sc', 'mu', 'ch', 'du', 'db', 'sp', 'ge', 'nf', 'po', 'hi', 'cz'].map((i) => [i, document.getElementById(i)!]));
+    this.$ = Object.fromEntries(['fl', 'sc', 'mu', 'ch', 'du', 'db', 'sp', 'ge', 'nf', 'ng', 'po', 'hi', 'cz'].map((i) => [i, document.getElementById(i)!]));
     this.wheel = this.main.querySelector('[data-wheel]'); const wh = document.getElementById('wh'); if (wh) this.$.wh = wh;
     this.pads = Object.fromEntries([...this.main.querySelectorAll<HTMLElement>('[data-pad]')].map((p) => [p.dataset.pad!, p]));
   }
@@ -65,9 +73,9 @@ export class UI {
     this.set('ch', h.chain, () => { $.ch.hidden = h.chain < 1; $.ch.textContent = '×' + h.chain; $.ch.classList.remove('pop'); void $.ch.offsetWidth; $.ch.classList.add('pop'); });
     const du = Math.round(h.durability);
     this.set('du', du, () => { $.du.textContent = du + '%'; $.db.style.setProperty('--c', du > 50 ? 'var(--green)' : du > 25 ? 'var(--y)' : 'var(--red)'); [...$.db.children].forEach((c, i) => c.classList.toggle('on', i < Math.ceil(du * 0.12))); });
-    this.set('nf', Math.round(h.nitro * 50), () => ($.nf ? ($.nf.style.height = h.nitro * 100 + '%') : this.pads.nitro.style.setProperty('--n', String(Math.round(h.nitro * 100)))));
+    this.set('nf', Math.round(h.nitro * 50), () => ($.ng ? [...$.ng.querySelectorAll('.bar i')].forEach((c, i) => c.classList.toggle('on', i < Math.round(h.nitro * 10))) : $.nf ? ($.nf.style.height = h.nitro * 100 + '%') : this.pads.nitro.style.setProperty('--n', String(Math.round(h.nitro * 100)))));
     if ($.wh) { const a = Math.round(h.wheel * 57.3); this.set('wh', a, () => ($.wh.style.transform = `rotate(${a}deg)`)); }
-    this.set('bn', h.nitro >= 1 && !h.nitroOn, () => this.pads.nitro.classList.toggle('full', h.nitro >= 1 && !h.nitroOn));
+    this.set('bn', h.nitro >= 1 && !h.nitroOn, () => ($.ng ?? this.pads.nitro).classList.toggle('full', h.nitro >= 1 && !h.nitroOn));
     this.set('on', h.on, () => { const on = h.on.split(' '); for (const k in this.pads) this.pads[k].classList.toggle('on', on.includes(k)); });
     h.tasks.forEach((v, i) => { const w = Math.round(v * 50) * 2; this.set('tk' + i, w, () => { const e = this.main.querySelectorAll<HTMLElement>('.tasks.run .tk i')[i]; if (e) e.style.width = w + '%'; }); });
     if (h.lap >= 0) { const v = h.lap ? clock(h.lapTime) : '–'; this.set('cz', h.lap + v, () => { $.cz.hidden = false; $.cz.classList.add('lap'); $.cz.children[0].textContent = h.lap ? `${t('lap')} ${h.lap}` : t('toStart'); $.cz.children[1].textContent = v; }); }
@@ -79,7 +87,7 @@ export class UI {
   hint(k: Key | null, arrows = false) { if (this.$.hi) this.$.hi.innerHTML = k ? `${arrows ? `<div class="sides">${I.left}${I.right}</div>` : ''}<div class="hint">${t(k)}</div>` : ''; }
   close() { this.over.innerHTML = ''; }
   toast(k: Key, more = '') { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k) + more; this.el.append(d); d.onanimationend = () => d.remove(); }
-  pause(tasks: TaskRow[]) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${btn('resume', t('resume'), 'big')}${btn('settings', t('settings'), 'dark')}${btn('garage', t('garage'), 'dark')}</div></div>`; }
+  pause(tasks: TaskRow[], loud: boolean) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${PG && !this.touch ? `<div class="note keys">${t('hintKeys')}<br>${t('hintKeys2')}</div>` : ''}${btn('resume', t('resume'), 'big')}<div class="mix">${btn('settings', t('settings'), 'dark')}<button class="btn dark" data-a="mute" aria-label="${t(loud ? 'sndOn' : 'sndOff')}" aria-pressed="${!loud}"><span>${loud ? I.loud : I.mute}</span></button></div>${btn('garage', t('garage'), 'dark')}</div></div>`; }
   /** Шкала множителя: где бегунок сейчас и на чём его остановили */
   private x = 0; private from = 0; private held = false; private coins = 0;
   spin() { this.held = false; this.from = performance.now(); this.x = 0; }
@@ -92,25 +100,26 @@ export class UI {
   /** Чего не хватает и как это добрать; free — закрытая машина, на которой можно прокатиться */
   short(more: number, s: Save, free: string) {
     const g = giftOf(s.gift);
-    this.over.innerHTML = `<div class="dlg solid"><div class="box shrt"><button class="p ico x" data-a="back" aria-label="${t('close')}"><span>✕</span></button><h1>${t('short')} <nobr>${coin}${num(more)}</nobr>${t('shortMore')}</h1>${free ? offer('ride', `${t('ride')}: ${carName(free)}`, t('rideSub')) : ''}${g.pay ? offer('gift', `${t('gift')} +${num(g.pay)}`, g.pay >= more ? t('enough') : this.after(g), BOX, 'gft') : ''}${btn('back', t('back'), 'dark')}</div></div>`;
+    this.over.innerHTML = `<div class="dlg solid"><div class="box shrt"><button class="p ico x" data-a="back" aria-label="${t('close')}"><span>✕</span></button><h1>${t('short')} <nobr>${coin}${num(more)}</nobr>${t('shortMore')}</h1>${free && this.ads ? offer('ride', `${t('ride')}: ${carName(free)}`, t('rideSub')) : ''}${g.pay && this.ads ? offer('gift', `${t('gift')} +${num(g.pay)}`, g.pay >= more ? t('enough') : this.after(g), BOX, 'gft') : ''}${btn('back', t('back'), 'dark')}</div></div>`;
   }
   private after(g: ReturnType<typeof giftOf>) { return g.next ? `${t('giftNext')} ${num(g.next)}` : t('giftTop'); }
   /** Подарок дня в гараже */
   private gift(s: Save, own: boolean) {
-    const g = giftOf(s.gift), pips = `<i class="pips">${GIFTS.map((_, i) => `<i class="${i < g.i ? 'on' : i === g.i ? 'now' : ''}"></i>`).join('')}</i>`;
+    if (!this.ads) return ''; const g = giftOf(s.gift), pips = `<i class="pips">${GIFTS.map((_, i) => `<i class="${i < g.i ? 'on' : i === g.i ? 'now' : ''}"></i>`).join('')}</i>`;
     return g.pay ? offer('gift', `${coin}+${num(g.pay)}`, this.after(g), BOX + pips, own ? 'gft day' : 'gft day hi') : `<div class="btn dark day ${own ? '' : 'hi'}"><span><b>${t('giftOff')}</b><small>${t('giftOffSub')}</small></span></div>`;
   }
   result(r: Result) {
-    const gap = r.best - r.score, near = !r.record && gap > 0 && gap < r.best * 0.5, coins = r.canMult && r.coins > 0; this.coins = r.coins; this.last = {};
+    const gap = r.best - r.score, near = !r.record && gap > 0 && gap < r.best * 0.5, coins = this.ads && r.canMult && r.coins > 0; this.coins = r.coins; this.last = {};
     const scale = `<i class="scale">${SCALE.map(([k, w]) => `<u data-k="${k}" style="flex:${w}">×${k}</u>`).join('')}<i id="ndl"></i></i>`;
     this.over.innerHTML = `<div class="dlg"><div class="box res"><h1>${t(r.busted ? 'busted' : 'over')}</h1><div class="big-n">${num(r.score)}</div>${r.won.length ? `<div class="won">${t('newCar')}: <b>${r.won.map(carName).join(', ')}</b></div>` : ''}
       <div class="sub ${r.record ? 'rec' : ''}">${r.record ? t('record') : `${t('best')}: ${num(r.best)} · ${t('toBest')}: ${num(r.best - r.score)}`}</div>
       <div class="rl"><div class="row"><span>${t('coins')}</span><span>${coin}+${num(r.coins)}</span></div><div class="pair"><div class="row"><span>${t('passes')}</span><span>${r.passes}</span></div><div class="row"><span>${t('speed')}</span><span>${Math.round(r.top)} ${t('kmh')}</span></div></div>${taskList(r.tasks)}</div>
-      <div class="rr"><div class="gg">${btn('garage', t('garage'), 'dark')}${btn('again', t('again'), 'big')}</div>${coins ? offer('mult', `${t('mulAd')} <em id="mlk">×2</em>`, `<em id="mlc"></em>`, scale, 'mul') : ''}${r.canContinue ? offer('continue', t('contAd'), near ? `${t('untilBest')} ${num(gap)}` : `${t('halfBody')} ${T.reviveDurability}%`) : ''}</div>${r.next && !r.won.length ? `<div class="nx"><small>${t(r.next === r.ride ? 'rideOver' : 'nextCar')}: ${carName(r.next)}</small>${goalList(r.goals)}</div>` : r.next ? '' : `<div class="nx all"><small>${t('allCars')}</small></div>`}</div></div>`;
+      <div class="rr"><div class="gg">${btn('garage', t('garage'), 'dark')}${btn('again', t('again'), 'big')}</div>${coins ? offer('mult', `${t('mulAd')} <em id="mlk">×2</em>`, `<em id="mlc"></em>`, scale, 'mul') : ''}${r.canContinue && this.ads ? offer('continue', t('contAd'), near ? `${t('untilBest')} ${num(gap)}` : `${t('halfBody')} ${T.reviveDurability}%`) : ''}</div>${r.next && !r.won.length ? `<div class="nx"><small>${t(r.next === r.ride ? 'rideOver' : 'nextCar')}: ${carName(r.next)}</small>${goalList(r.goals)}</div>` : r.next ? '' : `<div class="nx all"><small>${t('allCars')}</small></div>`}</div></div>`;
   }
   settings(s: Save, wipe: boolean) {
+    const flip = (a: string, name: Key, v: boolean) => `<div class="row"><span>${t(name)}</span>${btn(a, t(v ? 'on' : 'off'), v ? '' : 'dark')}</div>`;
     const seg = (a: string, cur: number, l: string[]) => `<span class="seg">${l.map((x, i) => btn(`${a}:${i}`, x, i === cur ? '' : 'dark')).join('')}</span>`;
-    this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="row"><span>${t('quality')}</span>${seg('q', s.quality + 1, [t('qm'), t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div><div class="row"><span>${t('shake')}</span>${seg('shake', s.shake ? 0 : 1, [t('on'), t('off')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div><div class="row"><span>${t('vib')}</span>${seg('vib', s.vib ? 0 : 1, [t('on'), t('off')])}</div>` : ''}<div class="two">${wipe ? btn('wipe', t('wipe'), 'dark') : ''}${btn('back', t('back'))}</div><button class="tiny" data-a="credits">${t('credits')}</button></div></div>`;
+    this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="pair eq">${flip('snd', 'snd', s.snd)}${flip('mus', 'mus', s.mus)}</div><div class="row"><span>${t('quality')}</span>${seg('q', s.quality + 1, [t('qm'), t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div>` : ''}<div class="pair eq ${this.touch ? 'wide' : 'one'}">${flip('shake', 'shake', s.shake)}${this.touch ? flip('vib', 'vib', s.vib) : ''}</div><div class="two">${wipe ? btn('wipe', t('wipe'), 'dark') : ''}${btn('back', t('back'))}</div><button class="tiny" data-a="credits">${t('credits')}</button></div></div>`;
   }
   /** Переспрашивает перед сбросом */
   wipe() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('wipeAsk')}</h1><div class="note ask">${t('wipeText')}</div>${btn('wipeyes', t('wipeYes'), 'dark')}${btn('back', t('back'))}</div></div>`; }
@@ -118,7 +127,7 @@ export class UI {
   maps(s: Save, own: boolean) {
     this.over.innerHTML = `<div class="dlg solid"><div class="pick"><h1>${t('pickMap')}</h1><div class="mapg">${([0, 1, 2, 3] as const).map((m) => `<button class="mapc ${s.map === m ? 'on' : ''}" data-a="map:${m}" aria-pressed="${s.map === m}">${top(m)}<b>${t(`map${m}`)}</b><small>${t(`mapd${m}`)}${m === 3 && s.lap ? ` · ${t('bestIs').toLowerCase()} ${clock(s.lap / 1000)}` : ''}</small></button>`).join('')}</div><div class="gor">${btn('back', t('done'), 'dark')}${own ? btn('start', t('start'), 'big') : ''}</div></div></div>`;
   }
-  credits() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(38em,94vw)"><h1>${t('credits')}</h1>${CREDITS.map((c) => `<div class="cred"><b>${c.title}</b> — ${c.author}<br>${c.license} · ${c.src}</div>`).join('')}<div class="cred">${t('creditsNote')}<br>CC BY 4.0: creativecommons.org/licenses/by/4.0</div>${btn('back', t('back'))}</div></div>`; }
+  credits() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(38em,94vw)"><h1>${t('credits')}</h1>${CREDITS.map((c) => `<div class="cred"><b>${c.title}</b> — ${c.author}<br>${c.license} · ${c.src}</div>`).join('')}<div class="cred">${t('creditsNote')}<br>CC BY 4.0: creativecommons.org/licenses/by/4.0<br>CC BY 3.0: creativecommons.org/licenses/by/3.0<br>CC0: creativecommons.org/publicdomain/zero/1.0</div>${btn('back', t('back'))}</div></div>`; }
   private bar2(s: Save) { return `<div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div><div class="turn">${t('turn')}</div>`; }
   /** Список разделов тюнинга; под названием — что стоит сейчас */
   tuning(car: string, s: Save) {
@@ -162,6 +171,6 @@ export class UI {
       <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
       ${tasks.length ? `<div class="gt"><small>${t('tasks')}</small>${taskList(tasks)}</div>` : ''}
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>${this.gift(s, !!own)}
-      <div class="go gm"><button class="mapb" data-a="maps" aria-label="${t('pickMap')}">${top(s.map)}<b>${t(`map${s.map}`)}</b></button><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : offer('ride', t('ride'), t('rideSub')) + btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
+      <div class="go gm"><button class="mapb" data-a="maps" aria-label="${t('pickMap')}">${top(s.map)}<b>${t(`map${s.map}`)}</b></button><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : (this.ads ? offer('ride', t('ride'), t('rideSub')) : '') + btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
   }
 }
