@@ -130,7 +130,7 @@ const inject = (m: THREE.Material, key: string, f: (s: { vertexShader: string; f
 const after = (s: string, chunk: string, code: string) => s.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
 const VW = (s: { vertexShader: string; fragmentShader: string }) => { s.vertexShader = 'varying vec3 vW;\n' + after(s.vertexShader, 'project_vertex', 'vW = (modelMatrix * vec4(transformed, 1.)).xyz;'); s.fragmentShader = 'varying vec3 vW;\n' + s.fragmentShader; };
 
-export interface PaintFx { uFin: { value: number }; uVin: { value: THREE.Texture | null }; uOn: { value: number }; uHalf: { value: number }; /** наклон рисунка: насколько он уходит назад на каждый метр вверх, одинаково на бортах и сверху; второе число — докуда к носу он действует */ uCut: { value: THREE.Vector2 } }
+export interface PaintFx { uFin: { value: number }; uVin: { value: THREE.Texture | null }; uOn: { value: number }; uHalf: { value: number }; /** наклон рисунка: насколько он уходит назад на каждый метр вверх, одинаково на бортах и сверху; второе число — докуда к носу он действует */ uCut: { value: THREE.Vector3 } }
 /** Отделка краски: номер для шейдера, шероховатость, лак, металл, отражения */
 export const PAINTS: Record<string, { n: number; rough: number; coat: number; cr: number; metal: number; env: number }> = {
   '': { n: 0, rough: 0.6, coat: 1, cr: 0.05, metal: -1, env: 0.72 }, metal: { n: 1, rough: 0.34, coat: 1, cr: 0.04, metal: 0.75, env: 1.1 }, pearl: { n: 2, rough: 0.4, coat: 1, cr: 0.03, metal: 0.45, env: 1 },
@@ -141,10 +141,10 @@ const CP = (s: { vertexShader: string; fragmentShader: string }) => { s.vertexSh
 /** Краска: темнеет к краям, лак с отражением, лёгкая дорожная пыль понизу, наклейки под лаком. Блик ограничен, иначе он засвечивает кадр */
 export function paintMat(name: string) {
   const p = new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.05, specularIntensity: 0.05 }); p.name = name;
-  const u: PaintFx = { uFin: { value: 0 }, uVin: { value: null }, uOn: { value: 0 }, uHalf: { value: 2.5 }, uCut: { value: new THREE.Vector2(0, 9) } }; p.userData.fx = u;
+  const u: PaintFx = { uFin: { value: 0 }, uVin: { value: null }, uOn: { value: 0 }, uHalf: { value: 2.5 }, uCut: { value: new THREE.Vector3(0, 9, 1) } }; p.userData.fx = u;
   p.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u); VW(s); CP(s);
-    s.fragmentShader = 'uniform float uFin, uOn, uHalf; uniform vec2 uCut; uniform sampler2D uVin;\nfloat h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n' + after(s.fragmentShader, 'normal_fragment_maps', `float nv = saturate(abs(dot(normal, normalize(vViewPosition)))); vec3 bc = diffuseColor.rgb;
+    s.fragmentShader = 'uniform float uFin, uOn, uHalf; uniform vec3 uCut; uniform sampler2D uVin;\nfloat h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n' + after(s.fragmentShader, 'normal_fragment_maps', `float nv = saturate(abs(dot(normal, normalize(vViewPosition)))); vec3 bc = diffuseColor.rgb;
       if (uFin > .5 && uFin < 2.5) { vec3 q = vCP * 420.; float fd = 1. - smoothstep(.25, 1.1, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z)))); float fl = h31(floor(q)); bc *= mix(1.35, .75 + fl * 1.5, fd); if (uFin > 1.5) bc += (vec3(.5, .55, .62) * .22 + .5 * bc) * pow(1. - nv, 1.6) + vec3(.02, .03, .06) * fd * fl; }
       if (uFin > 6.5) { vec3 q = vCP * 360.; float fd = 1. - smoothstep(.25, 1.1, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z))));
         if (uFin < 7.5) { float fl = h31(floor(q)); vec3 deep = bc * bc * .55 + bc * .12; bc = mix(deep, bc * 1.7 + bc * bc * .8, pow(nv, 1.7)); bc *= 1. + fd * (fl * fl * 1.5 - .5); } // прозрачный цвет поверх серебра: в лоб светится, к краям густой
@@ -161,7 +161,7 @@ export function paintMat(name: string) {
         float vz = clamp((uHalf - vCP.z - (vCP.z < uCut.y ? uCut.x * (vCP.y - 1.) : 0.)) / (2. * uHalf), .001, .999); vec3 an = abs(normalize(vCN));
         float tz = vz, dn = (1. - vCP.y) / (2. * uHalf); if (uOn > 1.5 && an.z > .7) tz = clamp(vCN.z > 0. ? abs(vz - dn) : 1. - abs(1. - vz - dn), .001, .999); // узор на бамперах идёт дальше, а не вытягивается
         vec4 vs = texture2D(uVin, vec2(vz, 1. - (340. * (1. - clamp(vCP.y / 1.5, .005, .995)) + (vCP.x < 0. ? 340. : 0.)) / 1024.)), vt = texture2D(uVin, vec2(tz, 1. - (680. + 344. * (.5 + clamp(vCP.x / 2.1, -.495, .495))) / 1024.));
-        bool sd = an.x > .66 && abs(vCP.x) > .45; vec4 vd = sd ? vs : vt; if (!gl_FrontFacing || (sd && vCN.x * vCP.x < 0.)) vd.a = 0.; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
+        bool sd = an.x > .62 + clamp((vCP.y - uCut.z) * 1.6, -.12, .2) && abs(vCP.x) > .45; vec4 vd = sd ? vs : vt; if (!gl_FrontFacing || (sd && vCN.x * vCP.x < 0.)) vd.a = 0.; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
       }
       diffuseColor.rgb = bc * mix(.55, 1.12, nv); float dust = smoothstep(.5, .12, vW.y) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .068, .06), dust);`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoatF90 = .5; // под острым углом лак не должен выбеливать цвет\n#endif\n')

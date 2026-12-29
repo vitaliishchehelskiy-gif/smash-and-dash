@@ -6,9 +6,10 @@ type C = CanvasRenderingContext2D;
 /** Середина двери (z), низ и верх бортов по машинам */
 const SPOT: Record<string, { door: number; lo: number; hi: number }> = { car1: { door: 0.15, lo: 0.3, hi: 0.86 }, car2: { door: 0.2, lo: 0.3, hi: 0.84 }, car3: { door: 0.08, lo: 0.24, hi: 0.76 }, car4: { door: 0.36, lo: 0.3, hi: 0.9 }, car5: { door: 0.28, lo: 0.26, hi: 0.8 } };
 const mix = (a: string, b: string, k: number) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
-export function vinyl(def: CarDef, kind: string, color: string, digits: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!, half = def.half[1], px = W / (2 * half), py = SIDE / 1.5, s = SPOT[def.id];
-  g.lineJoin = 'round'; const light = mix(color, '#ffffff', 0.45), dark = mix(color, '#000000', 0.55);
+/** k — во сколько раз картинка чётче обычной: на сильной графике края букв и полос видны вблизи */
+export function vinyl(def: CarDef, kind: string, color: string, digits: string, k = 1): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = W * k; c.height = H * k; const g = c.getContext('2d')!, half = def.half[1], px = W / (2 * half), py = SIDE / 1.5, s = SPOT[def.id];
+  g.scale(k, k); g.lineJoin = 'round'; const light = mix(color, '#ffffff', 0.45), dark = mix(color, '#000000', 0.55);
   /** Рисует оба борта: z от носа (0) к корме, y вверх, в метрах. flip — отразить надпись на правом борту */
   const sides = (f: (g: C, flip: boolean) => void) => [0, 1].forEach((k) => { g.save(); g.beginPath(); g.rect(0, k * SIDE, W, SIDE); g.clip(); g.translate(0, (k + 1) * SIDE); g.scale(px, -py); f(g, k === 1); g.restore(); });
   /** Вид сверху: z от носа, x от оси */
@@ -65,8 +66,8 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   /* ---------- Громила ---------- */
   if (kind === 'bee') { band(4.4, 4.47); band(4.52, 4.86); band(4.91, 4.98); }
   if (kind === 'hockey') { // клюшка: тонкая ручка по плечу, крюк уходит на багажник
-    const hook = (g: C, a: number, y0: number, y1: number, z: number, b: number, r: number) => { g.beginPath(); g.moveTo(a, y1); g.lineTo(3.7, y1 - 0.012); g.quadraticCurveTo(z - r, y1 - 0.012, z, 0.86); g.lineTo(z, 1.5); g.lineTo(b, 1.5); g.lineTo(b, 0.8); g.quadraticCurveTo(b - 0.06, y0, b - 0.32, y0); g.lineTo(3.7, y0); g.lineTo(a, y1 - 0.02); g.fill(); };
-    sides((g) => { hook(g, 0.42, 0.7, 0.79, 4.3, 4.66, 0.16); poly(g, [0.5, 0.752, 3.7, 0.676, 4.36, 0.676, 4.62, 0.7, 4.703, 0.79, 4.703, 1.5, 4.72, 1.5, 4.72, 0.785, 4.632, 0.686, 4.36, 0.662, 3.7, 0.662, 0.5, 0.744]); });
+    const hook = (g: C, a: number, y0: number, y1: number, z: number, b: number, r: number) => { g.beginPath(); g.moveTo(a, y1); g.lineTo(3.7, y1 - 0.012); g.bezierCurveTo(z - r, y1 - 0.014, z, y1 - 0.01, z, 0.87); g.lineTo(z, 1.5); g.lineTo(b, 1.5); g.lineTo(b, 0.87); g.bezierCurveTo(b, y0 + 0.02, b - 0.08, y0, b - 0.34, y0); g.lineTo(3.7, y0); g.lineTo(a, y1 - 0.02); g.fill(); };
+    sides((g) => { hook(g, 0.42, 0.7, 0.79, 4.3, 4.66, 0.14); g.strokeStyle = color; g.lineWidth = 0.016; g.beginPath(); g.moveTo(0.5, 0.748); g.lineTo(3.7, 0.669); g.lineTo(4.34, 0.669); g.bezierCurveTo(4.6, 0.669, 4.711, 0.7, 4.711, 0.87); g.lineTo(4.711, 1.5); g.stroke(); });
     top((g) => { g.fillRect(4.3, -1.05, 0.36, 2.1); g.fillRect(4.703, -1.05, 0.017, 2.1); });
   }
   if (kind === 'drag') { // перед другого цвета, край стекает к заднему колесу
@@ -127,8 +128,8 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   }
   if (kind === 'lm') { // суточная гонка: волна трёх тонов, номера на двери и капоте
     const wave = (g: C, col: string, a: number, b: number) => { const f = (d: number, back: boolean) => (back ? g.bezierCurveTo(2.9, 0.1 + d, 2.1, 0.62 + d, -0.1, 0.66 + d) : g.bezierCurveTo(2.1, 0.62 + d, 2.9, 0.1 + d, 4.5, 0.74 + d)); g.fillStyle = col; g.beginPath(); g.moveTo(-0.1, 0.66 + a); f(a, false); g.lineTo(4.5, 0.74 + b); f(b, true); g.fill(); };
-    sides((g, flip) => { wave(g, color, -1.6, -0.075); wave(g, light, -0.05, 0.0); wave(g, dark, 0.025, 0.05); const z = 1.95, y = 0.62, r = 0.17; g.fillStyle = '#101114'; g.fillRect(z - r * 1.35, y - r, r * 2.7, r * 2); g.fillStyle = '#f4f4f4'; text(g, digits, z, y, digits.length > 2 ? 0.17 : 0.22, flip); });
+    sides((g, flip) => { wave(g, color, -1.6, -0.075); wave(g, light, -0.05, 0.0); wave(g, dark, 0.025, 0.05); const z = 1.95, y = 0.585, r = 0.155; g.fillStyle = '#101114'; g.fillRect(z - r * 1.35, y - r, r * 2.7, r * 2); g.fillStyle = '#f4f4f4'; text(g, digits, z, y, digits.length > 2 ? 0.17 : 0.21, flip); });
     top((g) => { const strip = (a: number, b: number, col: string) => { g.fillStyle = col; g.fillRect(0, a, L, b - a); }; for (const q of [-1, 1]) { const S = (a: number, b: number, col: string) => (q > 0 ? strip(a, b, col) : strip(-b, -a, col)); S(0.3, 0.52, color); S(0.545, 0.595, light); S(0.62, 0.645, dark); } g.fillStyle = '#101114'; g.fillRect(0.62, -0.26, 0.4, 0.52); g.fillStyle = '#f4f4f4'; topNum(g, 0.82, digits.length > 2 ? 0.21 : 0.28); });
   }
-  const t = new THREE.CanvasTexture(c); t.userData.cut = [cut, kind === 'drift' ? 0.95 : 9]; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(c); t.userData.cut = [cut, kind === 'drift' ? 0.95 : 9, s.hi + 0.04]; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
