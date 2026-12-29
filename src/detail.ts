@@ -157,11 +157,11 @@ export function paintMat(name: string) {
         metalnessFactor = .35;
         #endif
       }
-      if (uOn > .5) { // борта и верх берутся из разных полос картинки
+      if (uOn > .5) { // борта и верх берутся из разных полос картинки; изнанка дверей и крыльев без наклеек, бока ковшей на капоте — по виду сверху
         float vz = clamp((uHalf - vCP.z - (vCP.z < uCut.y ? uCut.x * (vCP.y - 1.) : 0.)) / (2. * uHalf), .001, .999); vec3 an = abs(normalize(vCN));
         float tz = vz, dn = (1. - vCP.y) / (2. * uHalf); if (uOn > 1.5 && an.z > .7) tz = clamp(vCN.z > 0. ? abs(vz - dn) : 1. - abs(1. - vz - dn), .001, .999); // узор на бамперах идёт дальше, а не вытягивается
         vec4 vs = texture2D(uVin, vec2(vz, 1. - (340. * (1. - clamp(vCP.y / 1.5, .005, .995)) + (vCP.x < 0. ? 340. : 0.)) / 1024.)), vt = texture2D(uVin, vec2(tz, 1. - (680. + 344. * (.5 + clamp(vCP.x / 2.1, -.495, .495))) / 1024.));
-        vec4 vd = an.x > .66 ? vs : vt; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
+        bool sd = an.x > .66 && abs(vCP.x) > .45; vec4 vd = sd ? vs : vt; if (!gl_FrontFacing || (sd && vCN.x * vCP.x < 0.)) vd.a = 0.; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
       }
       diffuseColor.rgb = bc * mix(.55, 1.12, nv); float dust = smoothstep(.5, .12, vW.y) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .068, .06), dust);`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoatF90 = .5; // под острым углом лак не должен выбеливать цвет\n#endif\n')

@@ -16,7 +16,7 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   const L = 2 * half, dz = half - s.door, poly = (g: C, p: number[]) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) g[i ? 'lineTo' : 'moveTo'](p[i], p[i + 1]); g.closePath(); g.fill(); };
   const text = (g: C, t: string, x: number, y: number, h: number, flip: boolean, lean = 0) => { g.save(); g.translate(x, y); g.scale(flip ? -h / 100 : h / 100, -h / 100); g.transform(1, 0, -lean, 1, 0, 0); g.font = '900 130px "Arial Black", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 0, 6); g.restore(); };
   let seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const pale = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l > 0.6, ink = pale ? '#101114' : '#f4f4f4';
+  const tone = new THREE.Color(color), pale = 0.2126 * tone.r + 0.7152 * tone.g + 0.0722 * tone.b > 0.34, ink = pale ? '#101114' : '#f4f4f4';
   /** Фигура в метрах нужным цветом */
   const P = (g: C, col: string, ...p: number[]) => { g.fillStyle = col; poly(g, p); };
   /** Полоса поперёк машины: борта и верх совпадают по z */
@@ -31,9 +31,9 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   if (kind === 'side') sides((g) => { poly(g, [0, s.lo + 0.1, L, s.lo + 0.2, L, s.lo + 0.02, 0, s.lo + 0.05]); poly(g, [0, s.lo + 0.13, L, s.lo + 0.24, L, s.lo + 0.222, 0, s.lo + 0.118]); });
   if (kind === 'two') sides((g) => { const y = s.lo + (s.hi - s.lo) * 0.52; g.beginPath(); g.moveTo(0, y - 0.02); g.bezierCurveTo(L * 0.3, y + 0.04, L * 0.6, y - 0.05, L, y + 0.06); g.lineTo(L, 0); g.lineTo(0, 0); g.fill(); g.strokeStyle = light; g.lineWidth = 0.012; g.beginPath(); g.moveTo(0, y + 0.01); g.bezierCurveTo(L * 0.3, y + 0.07, L * 0.6, y - 0.02, L, y + 0.09); g.stroke(); });
   if (kind === 'number') {
-    const y = (s.lo + s.hi) / 2 + 0.01, r = (s.hi - s.lo) * 0.43;
+    const y = 0.722, h = 0.122, w = 0.285, pill = (g: C, d: number) => { g.beginPath(); g.roundRect(dz - w - d, y - h - d, (w + d) * 2, (h + d) * 2, h + d); g.fill(); }; // табличка целиком над молдингом
     top((g) => { g.fillRect(0, -0.24, L, 0.48); });
-    sides((g, flip) => { poly(g, [0, y - 0.07, L, y - 0.07, L, y + 0.07, 0, y + 0.07]); g.fillStyle = ink; g.beginPath(); g.ellipse(dz, y, r * 1.06, r * 1.06, 0, 0, 7); g.fill(); g.fillStyle = color; g.beginPath(); g.ellipse(dz, y, r, r, 0, 0, 7); g.fill(); g.fillStyle = ink; text(g, digits, dz, y, r * (digits.length > 2 ? 0.78 : 1.05), flip); });
+    sides((g, flip) => { g.fillRect(0, y - 0.075, L, 0.15); g.fillStyle = ink; pill(g, 0); g.fillStyle = color; pill(g, -0.013); g.fillStyle = ink; text(g, digits, dz, y, digits.length > 3 ? 0.13 : 0.172, flip); });
     top((g) => { g.fillStyle = ink; const z = L * 0.17; g.beginPath(); g.ellipse(z, 0, 0.27, 0.27, 0, 0, 7); g.fill(); g.fillStyle = color; g.beginPath(); g.ellipse(z, 0, 0.25, 0.25, 0, 0, 7); g.fill(); g.fillStyle = ink; g.save(); g.translate(z, 0); g.rotate(Math.PI / 2); g.scale(-1, -1); text(g, digits, 0, 0, digits.length > 2 ? 0.2 : 0.27, true); g.restore(); });
   }
   if (kind === 'checker') {
