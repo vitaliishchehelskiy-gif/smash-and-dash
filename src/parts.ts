@@ -1,4 +1,4 @@
-// Каталог тюнинга: разделы, товары, цены. Обвес, крылья, капоты, трубы, наклейки, диски, цвета и одна особая краска у каждой машины свои, общие только цветные мелочи. На езду не влияет.
+// Каталог тюнинга: разделы, товары, цены. Обвес, крылья, капоты, трубы, наклейки, цвета и одна особая краска у каждой машины свои. Диски подходят любой, но покупаются для каждой отдельно. Цветные мелочи общие: купил один раз — есть на всех. На езду не влияет.
 import { FINISH, RIMS, type CarDef } from './config.ts';
 export type Cat = 'paint' | 'vinyl' | 'rim' | 'tint' | 'lamp' | 'neon' | 'stance' | 'cal' | 'wing' | 'hood' | 'kit' | 'pipe' | 'flame' | 'smoke' | 'plate';
 type L = { ru: string; en: string };
@@ -68,6 +68,8 @@ export const GONE: Record<string, number> = { 'kit:lip': 1500, 'kit:sport': 4000
 export const fits = (i: Item, car: string) => !i.only || i.only === car;
 /** Что машина получает вместо чужой детали: своё за ту же цену или чуть дороже, а если такого нет — самое дорогое */
 export const insteadOf = (c: CatDef, price: number, car: string) => { const l = c.items.filter((i) => fits(i, car)).sort((a, b) => a.price - b.price); return l.find((i) => i.price >= price) ?? l[l.length - 1]; };
+/** Под каким именем покупка лежит в сохранении: диски куплены для одной машины, остальное — сразу для всех, кому подходит */
+export const bought = (c: Cat, id: string, car: string) => c + ':' + id + (c === 'rim' ? '@' + car : '');
 export const cat = (id: string) => CATS.find((c) => c.id === id)!;
 export const hexOf = (c: Cat, id: string) => cat(c).items.find((i) => i.id === id)?.hex;
 export const PLATES: Record<string, string> = { car1: 'GROM 69', car2: 'KRP 325', car3: 'OSA 200', car4: 'BRN 700', car5: 'KMT 910' };

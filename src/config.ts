@@ -80,14 +80,14 @@ export const CARS: CarDef[] = [
     half: [0.95, 2.2], eye: [0.35, 1.11, 0.05], pz: 0.05, pitch: 0.12, cabin: true, fit: { y: 0.05, z: 0.18 }, colors: ['#ffc400', '#e8401c', '#1f6fd6', '#eef0f2', '#7a3cff', '#1d2026'], metal: 0.4 },
 ];
 
-/** Диски: по пять на каждую машину. Порядок — как на картинке rims.webp: ряд — машина */
+/** Диски подходят всем машинам, но покупаются для каждой отдельно. Порядок — как на картинке rims.webp, по пять в ряд; в магазине идут по цене */
 export const RIMS = ([
-  ['car1', ['hauler', 'Дальнобой', 'Hauler', 700], ['dish', 'Тарелка', 'Dish', 900], ['eight', 'Восьмёрка', 'Eight', 1800], ['thrust', 'Маслкар', 'Muscle', 4000], ['petal', 'Лепесток', 'Petal', 6000]],
-  ['car2', ['turbine', 'Турбина', 'Turbine', 1500], ['twenty', 'Лучи', 'Rays', 2500], ['wire', 'Спицы', 'Wire', 4000], ['lace', 'Кружево', 'Lace', 5500], ['mesh', 'Сетка', 'Mesh', 9000]],
-  ['car3', ['drops', 'Капли', 'Drops', 1800], ['fiver', 'Пятёрка', 'Fiver', 3500], ['track', 'Трек', 'Track', 5000], ['hive', 'Соты', 'Honeycomb', 6500], ['gt', 'Гонка', 'Race', 8000]],
-  ['car4', ['twin', 'Двойные', 'Twins', 2500], ['six', 'Шестёрка', 'Six', 3200], ['blade', 'Клинок', 'Blade', 7000], ['rotor', 'Ротор', 'Rotor', 9500], ['classic', 'Легенда', 'Legend', 12000]],
-  ['car5', ['cog', 'Шестерня', 'Cog', 3000], ['star', 'Звезда', 'Star', 4500], ['ten', 'Десятка', 'Ten', 7000], ['halo', 'Орбита', 'Orbit', 10000], ['comet', 'Вихрь', 'Vortex', 13000]],
-] as [string, ...[string, string, string, number][]][]).flatMap(([only, ...l]) => l.map(([id, ru, en, price]) => ({ id, name: { ru, en }, price, only })));
+  ['hauler', 'Дальнобой', 'Hauler', 700], ['dish', 'Тарелка', 'Dish', 900], ['eight', 'Восьмёрка', 'Eight', 1800], ['thrust', 'Маслкар', 'Muscle', 4000], ['petal', 'Лепесток', 'Petal', 6000],
+  ['turbine', 'Турбина', 'Turbine', 1500], ['twenty', 'Лучи', 'Rays', 2500], ['wire', 'Спицы', 'Wire', 4000], ['lace', 'Кружево', 'Lace', 5500], ['mesh', 'Сетка', 'Mesh', 9000],
+  ['drops', 'Капли', 'Drops', 1800], ['fiver', 'Пятёрка', 'Fiver', 3500], ['track', 'Трек', 'Track', 5000], ['hive', 'Соты', 'Honeycomb', 6500], ['gt', 'Гонка', 'Race', 8000],
+  ['twin', 'Двойные', 'Twins', 2500], ['six', 'Шестёрка', 'Six', 3200], ['blade', 'Клинок', 'Blade', 7000], ['rotor', 'Ротор', 'Rotor', 9500], ['classic', 'Легенда', 'Legend', 12000],
+  ['cog', 'Шестерня', 'Cog', 3000], ['star', 'Звезда', 'Star', 4500], ['ten', 'Десятка', 'Ten', 7000], ['halo', 'Орбита', 'Orbit', 10000], ['comet', 'Вихрь', 'Vortex', 13000],
+] as [string, string, string, number][]).map(([id, ru, en, price]) => ({ id, name: { ru, en }, price }));
 /** Цвет дисков: образец для кнопки, цвет, металл, шероховатость. Первый — как задумано у модели */
 export const FINISH: { css: string; c: number; m: number; r: number }[] = [
   { css: 'conic-gradient(#d9dce0,#8f6a28,#17181a,#d9dce0)', c: 0, m: 0, r: 0 }, { css: '#c3c6ca', c: 0xaeb1b5, m: 1, r: 0.22 }, { css: '#55585e', c: 0x55585e, m: 1, r: 0.3 }, { css: '#17181a', c: 0x17181a, m: 0.4, r: 0.25 },

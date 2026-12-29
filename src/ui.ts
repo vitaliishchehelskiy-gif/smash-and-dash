@@ -2,7 +2,7 @@ import { CARS, CREDITS, DRIVE_MAX, PRESETS, T, UPGRADES, UPGRADE_MAX, upgradeCos
 import { clock, lang, num, t, type Key } from './i18n.ts';
 import type { Drive } from './config.ts';
 import { ART, DEFS, WHEEL } from './controls.ts';
-import { cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item, fits } from './parts.ts';
+import { bought, cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item, fits } from './parts.ts';
 import { giftOf, GIFTS, multAt, needle, SCALE } from './offers.ts';
 import type { Save } from './save.ts';
 import { PG } from './sdk.ts';
@@ -145,9 +145,9 @@ export class UI {
   }
   /** Раздел тюнинга; id — что сейчас на машине, пустая строка — заводское */
   tab(car: string, s: Save, c: Cat, id: string) {
-    const d = cat(c), own = s.owned[car], has = (k: string) => !k || s.parts.includes(c + ':' + k), r = d.items.find((x) => x.id === id), have = has(id), old = this.main.querySelector<HTMLElement>('.scroll[data-c="' + c + '"]'), top = old?.scrollTop ?? 0, sw = d.items[0].css && c !== 'rim', kind = c === 'rim' ? 'rims' : sw ? 'rims hues' : 'opts';
+    const d = cat(c), own = s.owned[car], has = (k: string) => !k || s.parts.includes(bought(c, k, car)), r = d.items.find((x) => x.id === id), have = has(id), old = this.main.querySelector<HTMLElement>('.scroll[data-c="' + c + '"]'), top = old?.scrollTop ?? 0, sw = d.items[0].css && c !== 'rim', kind = c === 'rim' ? 'rims' : sw ? 'rims hues' : 'opts';
     const cell = (k: string, inner: string, label: string, price = 0) => `<button class="${kind === 'opts' ? 'opt' : 'rim'} ${k === id ? 'on' : ''}" data-a="item:${k}" aria-label="${label}">${inner}${!has(k) ? `<small>${num(price)}</small>` : kind === 'opts' && k ? '<small class="ok">✓</small>' : ''}</button>`;
-    const items = d.items.filter((x) => fits(x, car)), i0 = (x: Item) => d.items.indexOf(x), body = (x: Item) => (c === 'rim' ? `<i style="background-position:${((i0(x) % 5) / 4) * 100}% ${(Math.floor(i0(x) / 5) / 4) * 100}%"></i>` : sw ? `<u style="background:${x.css}"></u>` : `<span>${x.name[lang()]}</span>`);
+    const items = d.items.filter((x) => fits(x, car)).sort((a, b) => (c === 'rim' ? a.price - b.price : 0)), i0 = (x: Item) => d.items.indexOf(x), body = (x: Item) => (c === 'rim' ? `<i style="background-position:${((i0(x) % 5) / 4) * 100}% ${(Math.floor(i0(x) / 5) / 4) * 100}%"></i>` : sw ? `<u style="background:${x.css}"></u>` : `<span>${x.name[lang()]}</span>`);
     const def = CARS.find((x) => x.id === car)!, dots = c === 'paint' ? [...def.colors, ...EXTRA[car]].map((x, k) => `<button data-a="color:${k}" class="${own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`) : d.colors && r ? d.colors.map((x, k) => (x === 'body' || c === 'wing' || c === 'hood' || c === 'kit') ? `<button data-a="itemcolor:${k}" class="skin ${(own.tune.c[c] ?? 0) === k ? 'on' : ''}">${t(('skin' + (r.skins?.[k] ?? k)) as Key)}</button>` : `<button data-a="itemcolor:${k}" class="${(own.tune.c[c] ?? 0) === k ? 'on' : ''}" style="background:${x}" aria-label="${t('finish')} ${k + 1}"></button>`) : [];
     const note = c === 'cal' && !own.tune.t.rim && (car === 'car2' || car === 'car3') ? t('calHint') : c === 'flame' || c === 'smoke' ? t('fxHint') : '';
     this.main.innerHTML = `<div class="gar tune"><div class="gl"><div class="name"><b>${d.name[lang()]}</b>${sw ? `<small>${r ? r.name[lang()] : t('stock')}</small>` : c === 'rim' ? `<small>${r ? r.name[lang()] : t('stock')}</small>` : ''}</div>

@@ -1,5 +1,5 @@
 import { CARS, DRIVE, DRIVE_MAX, UPGRADE_MAX, type CarDef, type Drive } from './config.ts';
-import { CATS, cleanPlate, EXTRA, fits, GONE, insteadOf, type Setup } from './parts.ts';
+import { bought, cat, CATS, cleanPlate, EXTRA, fits, GONE, insteadOf, type Setup } from './parts.ts';
 import { GIFTS, type Gift } from './offers.ts';
 import { sdk } from './sdk.ts';
 import { clean, type Task } from './tasks.ts';
@@ -19,8 +19,8 @@ const recolor = (c: CarDef, i: number) => { const h = OLD[i - c.colors.length]; 
 function setup(car: string, q: any, had: Set<unknown>, parts: Set<string>, used: Set<string>): Setup {
   const r: Setup = { t: {}, c: {}, plate: cleanPlate(q.tune?.plate) }, t = q.tune?.t ?? { rim: q.rim }, c = q.tune?.c ?? { rim: q.rimColor };
   for (const k of CATS) {
-    const key = k.id + ':' + t[k.id], i = had.has(key) ? k.items.find((x) => x.id === t[k.id]) : undefined; if (i && fits(i, car)) r.t[k.id] = i.id;
-    else if (i || (had.has(key) && key in GONE && k.id !== 'kit')) { const x = insteadOf(k, i?.price ?? GONE[key], car); r.t[k.id] = x.id; parts.add(k.id + ':' + x.id); used.add(key); }
+    const key = k.id + ':' + t[k.id], i = had.has(key) || had.has(bought(k.id, t[k.id], car)) ? k.items.find((x) => x.id === t[k.id]) : undefined; if (i && fits(i, car)) r.t[k.id] = i.id;
+    else if (i || (had.has(key) && key in GONE && k.id !== 'kit')) { const x = insteadOf(k, i?.price ?? GONE[key], car); r.t[k.id] = x.id; parts.add(bought(k.id, x.id, car)); used.add(key); }
     const v = n(c[k.id], (k.colors?.length ?? 1) - 1); if (v) r.c[k.id] = v;
   }
   return r;
@@ -34,9 +34,10 @@ export function parse(raw: string): Save {
     const had = new Set([...(Array.isArray(o.parts) ? o.parts : []), ...(Array.isArray(o.rims) ? o.rims.map((r: unknown) => 'rim:' + r) : [])]); // rims — сохранения до большого тюнинга
     const parts = new Set<string>(), used = new Set<string>();
     for (const c of CARS) { const q = o.owned?.[c.id]; if (q) s.owned[c.id] = { up: { handling: n(q.up?.handling, UPGRADE_MAX), nitro: n(q.up?.nitro, UPGRADE_MAX), armor: n(q.up?.armor, UPGRADE_MAX) }, color: o.v === 2 ? n(q.color, c.colors.length + EXTRA[c.id].length - 1) : recolor(c, n(q.color, 15)), tune: setup(c.id, q, had, parts, used), set: drive(q.set) }; }
-    for (const c of CATS) for (const i of c.items) { const k = c.id + ':' + i.id; if (!had.has(k)) continue; if (!i.only || s.owned[i.only]) parts.add(k); else if (!used.has(k)) s.coins += i.price; } // деталь для машины, которой у игрока нет, возвращается монетами
+    for (const c of CATS) if (c.id !== 'rim') for (const i of c.items) { const k = c.id + ':' + i.id; if (!had.has(k)) continue; if (!i.only || s.owned[i.only]) parts.add(k); else if (!used.has(k)) s.coins += i.price; } // деталь для машины, которой у игрока нет, возвращается монетами
+    for (const i of cat('rim').items) for (const { id } of CARS) { const k = bought('rim', i.id, id); if (s.owned[id] && (had.has(k) || had.has('rim:' + i.id))) parts.add(k); else if (had.has(k)) s.coins += i.price; } // раньше диск был один на все машины: он остаётся на каждой, что уже есть
     for (const k in GONE) if (had.has(k) && !used.has(k)) s.coins += GONE[k];
-    s.parts = CATS.flatMap((c) => c.items.map((i) => c.id + ':' + i.id)).filter((k) => parts.has(k));
+    s.parts = CATS.flatMap((c) => c.items.flatMap((i) => [...new Set(CARS.map((q) => bought(c.id, i.id, q.id)))])).filter((k) => parts.has(k));
     s.tasks = clean(o.tasks); s.done = n(o.done); for (const k of ['near', 'slide', 'flee'] as const) s.sum[k] = n(o.sum?.[k]); s.gift = { day: n(o.gift?.day), n: n(o.gift?.n, GIFTS.length) };
     if (s.owned[o.car]) s.car = o.car;
   } catch { /* пустое сохранение */ }

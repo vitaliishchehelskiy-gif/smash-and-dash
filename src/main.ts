@@ -3,7 +3,7 @@ import './style.css';
 import { CARS, DRIVE_MAX, PRESETS, T, UPGRADE_MAX, upgradeCost, type UpgradeId } from './config.ts';
 import { inYT, PG, sdk } from './sdk.ts';
 import { clock, lang as language, num, setLang, t } from './i18n.ts';
-import { cat, CATS, cleanPlate, type Cat } from './parts.ts';
+import { bought, cat, CATS, cleanPlate, type Cat } from './parts.ts';
 import { newCar, parse, restart, store, type Save, type Sum } from './save.ts';
 import { award, goalRows, nextCar } from './unlock.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
@@ -126,7 +126,7 @@ async function setCar(id: string) {
 /** Тюнинг: null — закрыт, '' — список разделов, иначе открытый раздел; tryId — что сейчас примеряют */
 let tune: Cat | '' | null = null, tryId = '';
 const mine = () => save.owned[CARS[gIndex].id];
-const has = (c: Cat, id: string) => !id || save.parts.includes(c + ':' + id);
+const has = (c: Cat, id: string) => !id || save.parts.includes(bought(c, id, CARS[gIndex].id));
 /** Ставит товар на машину: купленный остаётся, остальное только примеряется */
 async function fitItem(id: string) {
   const car = CARS[gIndex].id, own = mine(), c = tune; if (!own || !c) return; tryId = id; const s = { ...own.tune, t: { ...own.tune.t, [c]: id } };
@@ -209,7 +209,7 @@ async function action(a: string) {
       case 'tab': if (tune === '' && CATS.some((c) => c.id === v)) await openTab(v as Cat); break;
       case 'item': if (tune) void fitItem(v ?? ''); break; // диски догружаются в фоне, «Купить» работает сразу
       case 'itemcolor': { const o = mine(); if (!tune || !o) break; o.tune.c[tune] = +v; store(save); await fitItem(tryId); break; }
-      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { shortOf(r.price); break; } save.coins -= r.price; save.parts.push(tune + ':' + r.id); sound.buy(); void fitItem(r.id); break; }
+      case 'itembuy': { const r = tune ? cat(tune).items.find((x) => x.id === tryId) : null; if (!tune || !r || has(tune, r.id)) break; if (save.coins < r.price) { shortOf(r.price); break; } save.coins -= r.price; save.parts.push(bought(tune, r.id, CARS[gIndex].id)); sound.buy(); void fitItem(r.id); break; }
       case 'platereset': setPlate(''); ui.plate(save, view.def.id, setPlate); break;
       case 'tuneback': if (tune || setting) await toMenu(); else { tune = null; ui.garage(gIndex, save, rows(false)); } break;
       case 'settings': settingsFrom = mode; dialog = 'settings'; openSettings(); break;
