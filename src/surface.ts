@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { makeRng } from './rng.ts';
 import { photo } from './tex.ts';
-import { dust, sketch } from './tier.ts';
+import { dust, later, sketch, slant, tier } from './tier.ts';
 
 // Общее для карт: рисованные текстуры, рельеф, вставки в шейдеры
 export const canvas = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, repeat = true) => {
-  const t = sketch(w, h, draw); t.anisotropy = 8;
+  const t = sketch(w, h, draw); slant(t, 8, 4);
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 };
@@ -28,7 +28,7 @@ export const asphaltR = () => { const r = makeRng(7); return data(gray(512, 512,
   for (let l = 0; l < 4; l++) for (const o of [0.3, 0.7]) { const x = (l + o) * 128, g = c.createLinearGradient(x - 26, 0, x + 26, 0); g.addColorStop(0, 'rgba(120,120,120,0)'); g.addColorStop(0.5, 'rgba(120,120,120,.85)'); g.addColorStop(1, 'rgba(120,120,120,0)'); c.fillStyle = g; c.fillRect(x - 26, 0, 52, 512); }
   noise(c, 512, 512, 7000, 0.12, r); })); };
 /** Крашеные мелочи без картинок (дома, заборы, отбойники): потёки, пыль и выгоревшие пятна вместо ровной заливки */
-export const grimy = (p: THREE.MeshLambertMaterialParameters = {}) => extend(new THREE.MeshLambertMaterial({ vertexColors: true, ...p }), 'grimy', [['color_fragment', 'vec2 gq = vec2(vW.x + vW.z * .7, vW.z - vW.x * .7); float gm = ns(gq * .9 + vW.y * 1.3) * .5 + ns(vec2((gq.x + gq.y) * 5.5, vW.y * .8)) * .3 + ns(gq * 11. + vW.y * 13.) * .2; diffuseColor.rgb = mix(diffuseColor.rgb * mix(.66, 1.12, gm), vec3(.2, .185, .16), smoothstep(.62, .95, gm) * .22);']]);
+export const grimy = (p: THREE.MeshLambertMaterialParameters = {}) => extend(new THREE.MeshLambertMaterial({ vertexColors: true, ...p }), 'grimy', [['color_fragment', 'vec2 gq = vec2(vW.x + vW.z * .7, vW.z - vW.x * .7); float gm = ns(gq * .9 + vW.y * 1.3) * .5 + ns(vec2((gq.x + gq.y) * 5.5, vW.y * .8)) * .3 + ns(gq * 11. + vW.y * 13.) * .2; diffuseColor.rgb = mix(diffuseColor.rgb * mix(.66, 1.12, gm), vec3(.2, .185, .16), smoothstep(.62, .95, gm) * .22);']], {}, [['color_fragment', 'float gm = ns(vec2(vW.x + vW.z * .7, vW.z - vW.x * .7) * .9 + vW.y * 1.3) * .7 + ns(vec2((vW.x + vW.z) * 4., vW.y * .8)) * .3; diffuseColor.rgb = mix(diffuseColor.rgb * mix(.66, 1.12, gm), vec3(.2, .185, .16), smoothstep(.62, .95, gm) * .22);']]);
 /** Живая земля из фотографий: газон вблизи, пятна луга и проплешины издали. dry 0..1 — выгоревшая трава, lum — светлота травинок (около 1) */
 export const TURF: Patch = [['map_pars_fragment', `float lum;
   vec3 turf(vec2 p, float dry){
@@ -36,12 +36,19 @@ export const TURF: Patch = [['map_pars_fragment', `float lum;
     vec3 c = g * mix(vec3(1.2, 1.55, 1.05), vec3(2.5, 2.2, 1.75), dry) * mix(1., clamp(dot(m, vec3(.33)) / .107, .4, 1.8), .55);
     return mix(c, texture2D(tDirt, p * .31).rgb * vec3(.52, .56, .55), smoothstep(.3, .62, m.b / max(m.r, .01)) * .6);
   }`]];
+/** То же вдвое дешевле: травинки читаются один раз, земля проплешин — ровный цвет */
+export const LAWN: Patch = [['map_pars_fragment', `float lum;
+  vec3 turf(vec2 p, float dry){
+    vec3 g = texture2D(map, p * .37).rgb, m = texture2D(tMeadow, mat2(.8, .6, -.6, .8) * p * .055).rgb; lum = clamp(dot(g, vec3(.33)) / .052, .35, 2.2);
+    vec3 c = g * mix(vec3(1.2, 1.55, 1.05), vec3(2.5, 2.2, 1.75), dry) * mix(1., clamp(dot(m, vec3(.33)) / .107, .4, 1.8), .55);
+    return mix(c, vec3(.155, .125, .085), smoothstep(.3, .62, m.b / max(m.r, .01)) * .6);
+  }`]];
 export const turfTex = () => ({ tMeadow: photo('meadow', '#7a6a2a'), tDirt: photo('dirt', '#9a8468') });
 export const grassMap = () => photo('grass', '#45492f');
 
-/** land — трасса за городом: без люка и заплат, у края пыль вместо уличной грязи */
 /** Асфальт низкой графики: без бликов неба он темнее, чем на высокой, поэтому подсвечен и чуть холоднее */
 export const PALE = new THREE.Color(1.22, 1.3, 1.42);
+/** land — трасса за городом: без люка и заплат, у края пыль вместо уличной грязи */
 export function roadTexture(land = false) {
   const r = makeRng(5);
   return canvas(1024, 1024, (c) => { // 14 м в ширину, 12 м в длину
@@ -63,12 +70,21 @@ export function roadTexture(land = false) {
 }
 
 /** Вставки в шейдер материала: vW — точка мира, ns — плавный шум */
-const NOISE = `varying vec3 vW; float hs(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
-  float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }\n`;
+const HASH = `varying vec3 vW; float hs(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }\n`;
+const NOISE = HASH + `float ns(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y); }\n`;
+/** Тот же шум, посчитанный заранее: 64 клетки на картинке 256 × 256. Слабый видеочип читает её вместо того, чтобы считать каждый пиксель */
+const CLOUD = 'uniform sampler2D tNs;\n' + HASH + 'float ns(vec2 p){ return texture2D(tNs, p * .015625).r; }\n';
+const cloud = later(() => {
+  const r = makeRng(77), C = 64, K = 4, W = C * K, g = Float32Array.from({ length: C * C }, r), a = new Uint8Array(W * W), s = (f: number) => f * f * (3 - 2 * f), at = (i: number, j: number) => g[(j % C) * C + (i % C)];
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const u = (x + 0.5) / K, v = (y + 0.5) / K, i = Math.floor(u), j = Math.floor(v), p = s(u - i), q = s(v - j); a[y * W + x] = 255 * ((at(i, j) * (1 - p) + at(i + 1, j) * p) * (1 - q) + (at(i, j + 1) * (1 - p) + at(i + 1, j + 1) * p) * q); }
+  const t = new THREE.DataTexture(a, W, W, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapNearestFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+});
+const tNs: { value: THREE.Texture | null } = { value: null };
 export type Patch = [string, string][];
-/** tex — дополнительные картинки для вставок, имя → текстура */
-export const extend = <T extends THREE.Material>(m: T, key: string, frag: Patch, tex: Record<string, THREE.Texture> = {}): T => {
+/** tex — дополнительные картинки для вставок, имя → текстура. lite — вставки полегче для низкой графики */
+export const extend = <T extends THREE.Material>(m: T, key: string, full: Patch, tex: Record<string, THREE.Texture> = {}, lite = full): T => {
   m.onBeforeCompile = (s) => {
+    const low = tier.q < 1, frag = low ? lite : full; if (low) tNs.value = cloud(); s.uniforms.tNs = tNs; // нужна всегда: при возврате графики three берёт готовый шейдер, а список картинок — от последнего
     for (const k in tex) s.uniforms[k] = { value: tex[k] };
     s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vec4 wp = vec4(transformed, 1.);
@@ -76,9 +92,9 @@ export const extend = <T extends THREE.Material>(m: T, key: string, frag: Patch,
         wp = instanceMatrix * wp;
       #endif
       vW = (modelMatrix * wp).xyz;`);
-    s.fragmentShader = Object.keys(tex).map((k) => `uniform sampler2D ${k};\n`).join('') + NOISE + frag.reduce((f, [a, b]) => f.replace(`#include <${a}>`, `#include <${a}>\n${b}`), s.fragmentShader);
+    s.fragmentShader = Object.keys(tex).map((k) => `uniform sampler2D ${k};\n`).join('') + (low ? CLOUD : NOISE) + frag.reduce((f, [a, b]) => f.replace(`#include <${a}>`, `#include <${a}>\n${b}`), s.fragmentShader);
   };
-  m.customProgramCacheKey = () => key; return m;
+  m.customProgramCacheKey = () => (tier.q < 1 ? key + '-low' : key); return m;
 };
 
 /** ry — поворот относительно дороги, near — мелочь, которую вдали не рисуем */

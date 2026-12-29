@@ -14,7 +14,7 @@ import { grassMap } from './surface.ts';
 import { woods } from './trees.ts';
 import { makeSky, World } from './world.ts';
 import { photosReady, skyReady } from './tex.ts';
-import { airCube, shineCube } from './air.ts';
+import { airCube, shineCube, skyBox } from './air.ts';
 import { guess, sharpen, tier } from './tier.ts';
 import { carDef, CarView, glowColor, loadModel, loadRim, TrafficView } from './cars.ts';
 import { Fx } from './fx.ts';
@@ -271,7 +271,7 @@ let sky: (ReturnType<typeof makeSky> & { map: number; rich: boolean }) | null = 
 /** Небо занимает десятки мегабайт, поэтому хранится только для выбранной карты. На низкой графике отражений нет, и картинка неба меньше */
 function applySky() {
   const map = save.map, rich = save.quality > 0; if (sky && sky.map === map && sky.rich === rich) return;
-  sky?.dispose(); sky = { ...makeSky(renderer, map, rich), map, rich }; scene.background = airCube.value = sky.background; shineCube.value = sky.shine; scene.environment = sky.env;
+  sky?.dispose(); sky = { ...makeSky(renderer, map, rich), map, rich }; airCube.value = sky.background; shineCube.value = sky.shine; scene.environment = sky.env;
 }
 /** Город или загород: своё небо, отражения и окружение */
 function applyMap() {
@@ -546,7 +546,7 @@ async function boot() {
   const own = save.owned[save.car]?.tune.t.rim, cars = Promise.all([part1(loadModel(save.car)), part1<unknown>(own ? loadRim(own).catch(() => null) : Promise.resolve()), part1(Promise.all(START.map((id) => loadModel('traffic/' + id))))]); cars.catch(() => { /* ошибку покажет ожидание ниже */ }); woods(); grassMap();
   renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (mode === 'run') pause(); });
-  scene.add(camera); await sky;
+  scene.add(camera, skyBox()); await sky;
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
   applyMap(); resize(); addEventListener('resize', turned); new ResizeObserver(turned).observe(canvas); // Safari при повороте сообщает новый размер с опозданием
   sdk.lifecycle(suspend, resume); sdk.audio((on) => sound.setEnabled(on));

@@ -18,7 +18,7 @@ import { type Body, type Piece, type Skin, type V } from './kit.ts';
 import { vinyl } from './vinyl.ts';
 import { findLamps, splitTails, type Lamps } from './lamps.ts';
 import { carbonMat, netMat, carCoords, paintCal, plateText, PAINTS, type PaintFx, glassFx, lampCoords, lampMat, fitRims, makeHubs, type Hub, paintMat, plate, rounds, smoothBody, splitExhaust, trimMat } from './detail.ts';
-import { crisp } from './air.ts';
+import { ahead, crisp } from './air.ts';
 import { recut, stock } from './stock.ts';
 import { Dents, premake, scar, type Dent } from './dents.ts';
 import { catchNeon, Neon } from './neon.ts';
@@ -232,8 +232,8 @@ export class CarView {
   /** Мятый кузов: копии деталей готовятся перед заездом, чтобы удар не подвешивал игру */
   dents!: Dents;
   ready() {
-    if (tier.q > 0) this.unweld(); else {
-      const h = (this.hull ??= new Hull(this.parts, this.home, this.hubs, this.root, this.chassis, tier.q < 0 ? 0.17 : 0.11));
+    ahead(this.root); if (tier.q > 0) this.unweld(); else {
+      const h = (this.hull ??= new Hull(this.parts, this.home, this.hubs, this.root, this.chassis, tier.q < 0 ? 0.24 : 0.17, tier.q < 0 ? 0.015 : 0.01));
       if (!this.fit) { h.build([...this.parts].filter(([, o]) => o.parent !== this.chassis || this.debris.some((p) => p.o === o) || (!o.visible && !this.stock.includes(o as THREE.Mesh))).map(([n]) => n), this.stock); this.fit = true; if (this.neon) catchNeon(this.root); }
       this.dents.prepare([[h.body, new THREE.Matrix4()]]); return;
     }
@@ -254,7 +254,7 @@ export class CarView {
   }
   drive(s: Omit<CabinState, 'doorL' | 'doorR'>, dt: number) { const on = (n: string) => { const o = this.parts.get(n); return !o || (o.visible && o.parent === this.chassis); }; if (this.cabin?.group.visible) this.cabin.update({ ...s, doorL: on('door_l'), doorR: on('door_r') }, dt); }
   /** Из салона стекло почти прозрачное */
-  setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) this.makeCabin(); if (this.cabin && this.cabin.group.visible !== v || v && this.stock.some((m) => m.visible)) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.gloss(v); this.within = !v; } } if (this.within !== v) { this.within = v; this.hull?.look(v); } this.glass.forEach((g) => { g.opacity = v ? 0.05 : this.tint; }); }
+  setInside(v: boolean) { if (this.def.cabin) { if (v && !this.cabin) { this.makeCabin(); ahead(this.cabin!.group); } if (this.cabin && this.cabin.group.visible !== v || v && this.stock.some((m) => m.visible)) { this.cabin!.group.visible = v; this.stock.forEach((m) => (m.visible = !v)); this.gloss(v); this.within = !v; } } if (this.within !== v) { this.within = v; this.hull?.look(v); } this.glass.forEach((g) => { g.opacity = v ? 0.05 : this.tint; }); }
   /** steer — руль, angle — угол передних колёс, рад */
   setSteer(steer: number, angle?: number) { if (this.wheel) this.wheel.quaternion.setFromAxisAngle(this.axis, -steer * 1.9).multiply(this.wheelQ); this.wheels.forEach((w) => { if (w.name[6] === 'f') w.rotation.y = -(angle ?? steer * 0.38); }); for (const h of this.hubs) for (const c of [h.stockCal, h.cal]) if (c) c.rotation.y = h.pivot.rotation.y; this.seat(); }
   private tuck: [number, number, number] = [0, 0, 0];
@@ -292,7 +292,7 @@ export class CarView {
   /** Где висящий бампер скребёт по дороге, в осях мира */
   drag: THREE.Vector3[] = [];
   update(dt: number, vel: THREE.Vector3) {
-    if (this.neonHex === 'x') this.glow(); this.neon?.update(this.root); this.dents.run(7);
+    if (this.neonHex === 'x') this.glow(); this.neon?.update(this.root); if (this.dents.busy) this.dents.run(tier.q < 1 ? 6 : 7); else Dents.warm(1.5);
     this.drag.length = 0;
     for (const p of this.debris) {
       if (p.hang) { // край бампера волочится по дороге и подпрыгивает
@@ -372,12 +372,13 @@ export class TrafficView {
   /** Мнёт машину потока; копия её кузова делается при первом ударе */
   hit(id: number, at: Touch, dmg: number, half: readonly number[]): { root: THREE.Object3D; glass: THREE.Vector3[] } | null {
     const s = this.seats.get(id); if (s) { const v = this.take(s.type); v.used = id; v.root.visible = true; v.root.position.copy(s.root.position); v.root.quaternion.copy(s.root.quaternion); v.root.updateMatrixWorld(true); v.paint.forEach((p) => p.color.copy(s.tint)); this.by.set(id, v); this.leave(id); } // мнётся уже отдельная машина
-    const v = this.by.get(id); if (!v) return null; const D = (v.dents ??= new Dents(v.wheels.map((w) => ({ y: w.position.y, z: w.position.z, R: 0.32 })), grain(), true)), g = v.root.children[0], glass: THREE.Vector3[] = [];
+    const v = this.by.get(id); if (!v) return null; this.fresh = true; const D = (v.dents ??= new Dents(v.wheels.map((w) => ({ y: w.position.y, z: w.position.z, R: 0.32 })), grain(), true)), g = v.root.children[0], glass: THREE.Vector3[] = [];
     if (!D.ready && !D.coming) { g.updateMatrix(); D.soon(g.children.filter((c) => !c.name.startsWith('wheel')).map((c) => { c.updateMatrix(); return [c, g.matrix.clone().multiply(c.matrix)]; })); }
     D.add(dentOf(at, dmg, 0.6)); for (const [c, p] of lampsHit(at, dmg, half, v.lamps)) if (!(D.dark & c)) { D.smash(c); glass.push(p); } return { root: v.root, glass };
   }
+  /** Удар только что был: в этом кадре мнётся своя машина, чужая — со следующего */ private fresh = false;
   /** Доводит вмятины потока */
-  settle() { for (const v of this.by.values()) v.dents?.run(3); }
+  settle() { if (this.fresh) { this.fresh = false; return; } for (const v of this.by.values()) if (v.dents?.busy) { v.dents.run(tier.q < 1 ? 3 : 5); break; } }
   sync(list: { id: number; def: { id: string; half: readonly number[] }; color: number }[], place: (t: any, v: Pick<TV, 'root' | 'wheels' | 'lamps' | 'bar' | 'dents'>) => void, camera?: THREE.Camera, reach = 1e9) {
     const live = new Set(list.map((t) => t.id)), crowd = this.low ? this.crowd : null; for (const id of this.seats.keys()) if (!live.has(id)) this.leave(id); if (camera) crowd?.open(camera, reach);
     for (const [id, v] of this.by) if (!live.has(id)) { v.used = -1; v.dents?.heal(); v.root.visible = false; this.by.delete(id); }

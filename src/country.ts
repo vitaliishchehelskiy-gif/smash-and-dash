@@ -4,7 +4,7 @@ import { ROAD_HALF } from './config.ts';
 import { box, cyl, paintGeo, sway } from './city.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { PALE, asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Slot } from './surface.ts';
+import { PALE, asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, LAWN, TURF, turfTex, type Slot } from './surface.ts';
 import { later } from './tier.ts';
 import { photo } from './tex.ts';
 import { broadleaf, bush, foliage, spruce, woods, type Tree } from './trees.ts';
@@ -100,6 +100,17 @@ function wires() {
   return join(out);
 }
 
+/** Щебень у асфальта, трава, дальше поля с рядками. d — поперёк дороги, s — вдоль */
+const FIELD = `
+      vec2 g = vMapUv * 4.; float n1 = ns(vW.xz * .05), n2 = ns(vW.xz * .4), n3 = ns(vW.xz * 2.6), d = g.x, a = abs(d) + (n2 - .5) * 1.6, sl = g.y + (n1 - .5) * 5.;
+      vec3 grass = turf(vW.xz, clamp(n1 * .75 + n2 * .25 - .1, 0., 1.)); float fi = floor(sl / 80.), fs = sl - fi * 80., band = a < 95. ? 1. : 0.; if (d > 0.) band = 3. - band;
+      vec4 F = texture2D(uField, vec2((mod(fi, 64.) + .5) / 64., (band + .5) / 4.));
+      float w = fwidth(d), st = mix(.5 + .5 * sin(d * 5.2), .5, smoothstep(.25, .7, w));
+      vec3 soil = texture2D(tDirt, vW.xz * .29).rgb, crop = F.rgb * mix(1., .55 + .9 * st, F.a) * mix(lum, dot(soil, vec3(1.4)), .6) * mix(.78, 1.18, n2);
+      float inF = smoothstep(14.5, 16., a) * smoothstep(.8, 2., min(fs, 80. - fs)) * smoothstep(1., 2.6, abs(a - 95.));
+      vec3 c = mix(grass, crop, inF * step(.001, F.a) + inF * .55 * (1. - step(.001, F.a)));
+      c = mix(texture2D(tDirt, vW.xz * .43).rgb * vec3(.64, .9, 1.32) * (.62 + .55 * n3), c, smoothstep(8.1, 9.5, a)); diffuseColor.rgb = c;`;
+
 export class Country {
   readonly extra: THREE.Mesh[] = []; inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = [];
   private roads: (() => THREE.Material)[]; private land: THREE.Material; private field: THREE.DataTexture; private cells = new Uint8Array(64 * 4 * 4);
@@ -108,15 +119,7 @@ export class Country {
   constructor(group: THREE.Group, n: number, tree: Tree, shared: Inst[]) {
     this.field = new THREE.DataTexture(this.cells, 64, 4); this.field.magFilter = this.field.minFilter = THREE.NearestFilter;
     // Земля: щебень у асфальта, трава, дальше поля с рядками. d — поперёк дороги, s — вдоль
-    const land = extend(new THREE.MeshLambertMaterial({ map: grassMap() }), 'land', [...TURF, ['map_fragment', `
-      vec2 g = vMapUv * 4.; float n1 = ns(vW.xz * .05), n2 = ns(vW.xz * .4), n3 = ns(vW.xz * 2.6), d = g.x, a = abs(d) + (n2 - .5) * 1.6, sl = g.y + (n1 - .5) * 5.;
-      vec3 grass = turf(vW.xz, clamp(n1 * .75 + n2 * .25 - .1, 0., 1.)); float fi = floor(sl / 80.), fs = sl - fi * 80., band = a < 95. ? 1. : 0.; if (d > 0.) band = 3. - band;
-      vec4 F = texture2D(uField, vec2((mod(fi, 64.) + .5) / 64., (band + .5) / 4.));
-      float w = fwidth(d), st = mix(.5 + .5 * sin(d * 5.2), .5, smoothstep(.25, .7, w));
-      vec3 soil = texture2D(tDirt, vW.xz * .29).rgb, crop = F.rgb * mix(1., .55 + .9 * st, F.a) * mix(lum, dot(soil, vec3(1.4)), .6) * mix(.78, 1.18, n2);
-      float inF = smoothstep(14.5, 16., a) * smoothstep(.8, 2., min(fs, 80. - fs)) * smoothstep(1., 2.6, abs(a - 95.));
-      vec3 c = mix(grass, crop, inF * step(.001, F.a) + inF * .55 * (1. - step(.001, F.a)));
-      c = mix(texture2D(tDirt, vW.xz * .43).rgb * vec3(.64, .9, 1.32) * (.62 + .55 * n3), c, smoothstep(8.1, 9.5, a)); diffuseColor.rgb = c;`]], turfTex());
+    const land = extend(new THREE.MeshLambertMaterial({ map: grassMap() }), 'land', [...TURF, ['map_fragment', FIELD]], turfTex(), [...LAWN, ['map_fragment', FIELD]]);
     const base = land.onBeforeCompile; land.onBeforeCompile = (s, r) => { base.call(land, s, r); s.uniforms.uField = { value: this.field }; s.fragmentShader = 'uniform sampler2D uField;\n' + s.fragmentShader; }; this.land = land;
     const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(.97, .99, 1.02) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map, color: PALE });
     this.roads = [() => low, std, std];

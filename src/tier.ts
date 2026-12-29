@@ -17,6 +17,8 @@ export function shrink(t: THREE.Texture | null) {
   const c = document.createElement('canvas'); c.width = i.width / 2; c.height = i.height / 2; const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, c.width, c.height);
   t.image = c; t.needsUpdate = true; halves.push(() => { t.dispose(); t.image = i; t.needsUpdate = true; });
 }
+/** Чёткость картинки под острым углом: на низкой графике попроще, она стоит много чтений текстуры */
+export function slant(t: THREE.Texture, full: number, low: number) { t.anisotropy = tier.q < 1 ? low : full; if (tier.q < 1 && low < full) halves.push(() => { t.anisotropy = full; t.needsUpdate = true; }); }
 /** Считается при первом обращении */
 export const later = <T>(f: () => T) => { let v: T | undefined; return () => (v ??= f()); };
 

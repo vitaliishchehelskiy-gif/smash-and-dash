@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import './air.ts';
+import { GROUND } from './air.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ROAD_HALF } from './config.ts';
 import { makeRng } from './rng.ts';
@@ -116,9 +116,9 @@ const walkShade: Patch = [['map_fragment', `diffuseColor.rgb *= mix(vec3(1.), ${
 export function makeSky(renderer: THREE.WebGLRenderer, land = 0, rich = true) {
   const M = MOODS[land];
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: M.sun }, haze: { value: M.haze }, low: { value: M.low }, high: { value: M.high }, tint: { value: M.cloud }, city: { value: 0 }, soft: { value: 0 }, near: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: M.sun }, haze: { value: M.haze }, low: { value: M.low }, high: { value: M.high }, tint: { value: M.cloud }, city: { value: 0 }, soft: { value: 0 }, near: { value: 0 }, grain: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `varying vec3 d; uniform vec3 sun, haze, low, high, tint; uniform float city, land, soft, near; uniform sampler2D clouds, ridge;
+    fragmentShader: `varying vec3 d; uniform vec3 sun, haze, low, high, tint; uniform float city, land, soft, near, grain; uniform sampler2D clouds, ridge;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
@@ -132,10 +132,12 @@ export function makeSky(renderer: THREE.WebGLRenderer, land = 0, rich = true) {
         if(near>.5 && land>.5 && abs(v.y)<.3){ vec2 q=normalize(v.xz); float t=.04+.1*n(q*7.+3.)+.06*n(q*31.)+.03*n(q*90.); c=mix(c, vec3(.05,.066,.032)*(.35+1.1*n(vec2(q.x-q.y,y)*70.)), smoothstep(t+.012,t-.012,y)*.94); } // деревья вокруг дороги видно только в отражениях на машинах
         if(v.y<0.){ vec3 floor_=vec3(.11,.11,.12), far=land<.5 ? floor_ : land<1.5 ? vec3(.1,.12,.06) : land<2.5 ? vec3(.2,.32,.4) : vec3(.15,.145,.13); // под машиной асфальт, дальше поле, озеро или песок
           c=mix(land>1.5 && land<2.5 ? mix(vec3(.27,.4,.5), c, smoothstep(-.045,0.,v.y)) : land>.5 ? mix(haze, c, smoothstep(-.03,0.,v.y)) : haze*mix(1.,.35,city), mix(far, floor_, smoothstep(-.1,-.35,v.y))*mix(1.,mix(1.,.45,smoothstep(-.3,-.9,v.y)),near), smoothstep(0.,mix(-.1,-.025,near),v.y)); }
-        gl_FragColor=vec4(mix(c, vec3(dot(c,vec3(.3,.55,.15))), soft),1.); }`,
+        c*=1.+(vec3(h(gl_FragCoord.xy), h(gl_FragCoord.xy+17.), h(gl_FragCoord.yx+5.))-.5)*vec3(.016,.016,.032)*grain; gl_FragColor=vec4(mix(c, vec3(dot(c,vec3(.3,.55,.15))), soft),1.); }`,
   });
   const s = new THREE.Scene(), box = new THREE.Mesh(new THREE.SphereGeometry(5, 48, 24), mat); s.add(box);
-  const cube = (n: number, mips: boolean) => { const t = new THREE.WebGLCubeRenderTarget(n, { type: THREE.HalfFloatType, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, depthBuffer: false }); new THREE.CubeCamera(0.1, 10, t).update(renderer, s); return t; };
+  // На низкой графике точка неба занимает 4 байта вместо 8: видеопамяти и чтений вдвое меньше. Ступеньки в плавном небе прячет крупинка шума
+  const thin = !rich && renderer.extensions.has('EXT_color_buffer_float'), kind = thin ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType }; mat.uniforms.grain.value = +thin;
+  const cube = (n: number, mips: boolean) => { const t = new THREE.WebGLCubeRenderTarget(n, { ...kind, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, depthBuffer: false }); new THREE.CubeCamera(0.1, 10, t).update(renderer, s); return t; };
   const free = () => { mat.dispose(); box.geometry.dispose(); photo('clouds').dispose(); if (land) photo(land > 1 ? 'peaks' : 'hills').dispose(); }, rt = cube(rich ? 1024 : 512, rich); // исходные картинки в видеопамяти больше не нужны
   if (!rich) { free(); return { background: rt.texture, shine: null, env: null, dispose: () => rt.dispose() }; }
   mat.uniforms.city.value = land ? 0 : 1; mat.uniforms.near.value = 1;
@@ -160,7 +162,7 @@ class Floor {
     this.chunks = chunks; const src = chunks[0].mesh.geometry, V = src.attributes.position.count, n = chunks.length, g = new THREE.BufferGeometry(), idx: number[] = [], from = src.index!;
     for (const [k, s] of [['position', 3], ['normal', 3], ['uv', 2]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(V * n * s), s));
     for (const { start, count, materialIndex } of src.groups) { const st = idx.length; for (let c = 0; c < n; c++) for (let i = start; i < start + count; i++) idx.push(from.getX(i) + c * V); g.addGroup(st, idx.length - st, materialIndex); }
-    g.setIndex(idx); this.mesh = new THREE.Mesh(g, chunks[0].mesh.material); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; group.add(this.mesh); for (const c of chunks) c.mesh.removeFromParent();
+    g.setIndex(idx); this.mesh = new THREE.Mesh(g, chunks[0].mesh.material); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.renderOrder = GROUND; group.add(this.mesh); for (const c of chunks) c.mesh.removeFromParent();
   }
   dress() { this.mesh.material = this.chunks[0].mesh.material; }
   /** Переносит в общую сетку перестроенные куски. Начало координат едет за машиной, иначе вдали от старта дорога дрожит */

@@ -63,7 +63,7 @@ const grainOf = (m: THREE.Mesh, grain: number) => ((m.material as THREE.Material
 /** Считает разбивку заранее, чтобы первый удар не ждал её */
 export function premake(o: THREE.Object3D, M: THREE.Matrix4, grain: number) { const m = o as THREE.Mesh; if (m.isMesh && m.geometry.attributes.normal) once(m.geometry, M, grainOf(m, grain)); for (const c of o.children) { c.updateMatrix(); premake(c, M.clone().multiply(c.matrix), grain); } }
 
-interface Work { mesh: THREE.Mesh; orig: THREE.BufferGeometry; geo: THREE.BufferGeometry; /** место и нормаль вершины на целой машине */ at: Float32Array; no: Float32Array; /** сумма сдвигов в самой вершине и в двух точках рядом с ней: по ним поворачивается нормаль */ sum: Float32Array; hurt: Float32Array; inv: THREE.Matrix4; box: THREE.Box3; lamp: boolean; /** сетка из мелких прутьев: свет на них поворачивать незачем */ dense: boolean; dirty: boolean; /** какие вершины сдвинулись в этом кадре */ lo: number; hi: number }
+interface Work { mesh: THREE.Mesh; orig: THREE.BufferGeometry; geo: THREE.BufferGeometry; /** числа вершин мятой сетки */ P: Float32Array; N: Float32Array; /** место и нормаль вершины на целой машине */ at: Float32Array; no: Float32Array; /** сумма сдвигов в самой вершине и в двух точках рядом с ней: по ним поворачивается нормаль */ sum: Float32Array; hurt: Float32Array; inv: Float64Array; box: THREE.Box3; lamp: boolean; /** сетка из мелких прутьев: свет на них поворачивать незачем */ dense: boolean; dirty: boolean; /** какие вершины сдвинулись в этом кадре */ lo: number; hi: number }
 const E = 0.02, V = new THREE.Vector3(), N3 = new THREE.Matrix3(), B = new THREE.Box3(), tan = [0, 0, 0, 0, 0, 0];
 /** Два направления вдоль поверхности */
 function along(x: number, y: number, z: number) {
@@ -95,9 +95,10 @@ export class Dents {
     const orig = mesh.geometry, geo = orig.userData.fine ? orig : this.twins ? once(orig, M, grainOf(mesh, this.grain)).clone() : refine(orig, M, grainOf(mesh, this.grain)), p = geo.attributes.position, q = geo.attributes.normal, n = p.count, at = new Float32Array(n * 3), no = new Float32Array(n * 3), hurt = new Float32Array(n * 4), box = new THREE.Box3(); N3.getNormalMatrix(M);
     for (let i = 0; i < n; i++) { V.fromBufferAttribute(p, i).applyMatrix4(M); box.expandByPoint(V); V.toArray(at, i * 3); V.toArray(hurt, i * 4 + 1); V.fromBufferAttribute(q, i).applyMatrix3(N3).normalize().toArray(no, i * 3); }
     geo.setAttribute('hurt', new THREE.BufferAttribute(hurt, 4)); if (!orig.boundingSphere) orig.computeBoundingSphere(); geo.boundingSphere = orig.boundingSphere!.clone();
-    return { mesh, orig, geo, at, no, sum: new Float32Array(n * 9), hurt, inv: M.clone().invert(), box, lamp, dense: n > 4000 && !/^(paint|glass)$/.test(name), dirty: false, lo: 0, hi: n - 1 };
+    return { mesh, orig, geo, P: p.array as Float32Array, N: q.array as Float32Array, at, no, sum: new Float32Array(n * 9), hurt, inv: Float64Array.from(M.clone().invert().elements), box, lamp, dense: n > 4000 && !/^(paint|glass)$/.test(name), dirty: false, lo: 0, hi: n - 1 };
   }
-  add(q: Dent) {
+  add({ x, y, z, nx, nz, d, r }: Dent) {
+    const q: Dent = { x, y, z, nx, nz, d, r };
     if (this.coming) { this.wait.push({ q, corner: 0 }); return; } if (!this.ready) return; this.list.push(q); if (this.list.length > 60) this.list.shift(); const T = Math.abs(q.nz) * 0.34 + 0.95 + q.r; B.min.set(q.x - T, 0, q.z - T); B.max.set(q.x + T, 1.14, q.z + T);
     for (const w of this.work.values()) if (w.box.intersectsBox(B)) this.queue.push({ q, w, i: 0 });
   }
@@ -110,16 +111,17 @@ export class Dents {
     }
     if (!this.queue.length) return; const until = performance.now() + ms, W = this.wheels, touched = new Set<Work>();
     while (this.queue.length) {
-      const job = this.queue[0], { q, w } = job, { at, no, sum, hurt } = w, n = at.length / 3, stop = Math.min(n, job.i + 300), reach = 0.34 + 0.56 * q.nz * q.nz;
-      for (let i = job.i; i < stop; i++) {
+      const job = this.queue[0], { q, w } = job, { at, no, sum, hurt } = w, n = at.length / 3, reach = 0.34 + 0.56 * q.nz * q.nz;
+      let i = job.i, hard = 0; const far = Math.min(n, i + 1500); // порция — это 50 мятых точек или 1500 нетронутых: часы проверяются часто, и кадр не затягивается
+      for (; i < far && hard < 50; i++) {
         const j = i * 3, k = i * 9, x = at[j], y = at[j + 1], z = at[j + 2], dx = x - q.x, dz = z - q.z, h = dx * q.nz - dz * q.nx; if (y > 1.14 || h > q.r || h < -q.r || dx * q.nx + dz * q.nz > reach) continue;
-        out.fill(0); push(q, W, x, y, z); if (out[0] === 0 && out[1] === 0 && out[2] === 0) continue; if (!touched.has(w)) { touched.add(w); w.lo = i; w.hi = i; } else { if (i < w.lo) w.lo = i; if (i > w.hi) w.hi = i; } sum[k] += out[0]; sum[k + 1] += out[1]; sum[k + 2] += out[2];
+        hard++; out.fill(0); push(q, W, x, y, z); if (out[0] === 0 && out[1] === 0 && out[2] === 0) continue; if (!touched.has(w)) { touched.add(w); w.lo = i; w.hi = i; } else { if (i < w.lo) w.lo = i; if (i > w.hi) w.hi = i; } sum[k] += out[0]; sum[k + 1] += out[1]; sum[k + 2] += out[2];
         if (!w.lamp && no[j] * q.nx + no[j + 2] * q.nz < 0.3) hurt[i * 4] = Math.min(1, hurt[i * 4] + out[3]);
         if (w.dense) { sum[k + 3] = sum[k + 6] = sum[k]; sum[k + 4] = sum[k + 7] = sum[k + 1]; sum[k + 5] = sum[k + 8] = sum[k + 2]; }
         else { along(no[j], no[j + 1], no[j + 2]); for (let t = 0; t < 6; t += 3) { out.fill(0); push(q, W, x + tan[t] * E, y + tan[t + 1] * E, z + tan[t + 2] * E); sum[k + 3 + t] += out[0]; sum[k + 4 + t] += out[1]; sum[k + 5 + t] += out[2]; } }
         this.write(w, i);
       }
-      job.i = stop; if (stop >= n) this.queue.shift(); if (performance.now() > until) break;
+      job.i = i; if (i >= n) this.queue.shift(); if (performance.now() > until) break;
     }
     for (const w of touched) this.flush(w, w.lo, w.hi);
   }
@@ -128,8 +130,8 @@ export class Dents {
     const j = i * 3, k = i * 9, { at, no, sum } = w, [a, b, c] = LIMIT, x = soft(sum[k], a), y = soft(sum[k + 1], b), z = soft(sum[k + 2], c), nx = no[j], ny = no[j + 1], nz = no[j + 2]; along(nx, ny, nz);
     const ux = tan[0] + (soft(sum[k + 3], a) - x) / E, uy = tan[1] + (soft(sum[k + 4], b) - y) / E, uz = tan[2] + (soft(sum[k + 5], c) - z) / E, vx = tan[3] + (soft(sum[k + 6], a) - x) / E, vy = tan[4] + (soft(sum[k + 7], b) - y) / E, vz = tan[5] + (soft(sum[k + 8], c) - z) / E;
     let mx = uy * vz - uz * vy, my = uz * vx - ux * vz, mz = ux * vy - uy * vx; if (mx * nx + my * ny + mz * nz < 0) { mx = -mx; my = -my; mz = -mz; }
-    V.set(at[j] + x, at[j + 1] + y, at[j + 2] + z).applyMatrix4(w.inv); w.geo.attributes.position.setXYZ(i, V.x, V.y, V.z);
-    const e = w.inv.elements; V.set(e[0] * mx + e[4] * my + e[8] * mz, e[1] * mx + e[5] * my + e[9] * mz, e[2] * mx + e[6] * my + e[10] * mz).normalize(); w.geo.attributes.normal.setXYZ(i, V.x, V.y, V.z);
+    const e = w.inv, { P, N } = w, X = at[j] + x, Y = at[j + 1] + y, Z = at[j + 2] + z; P[j] = e[0] * X + e[4] * Y + e[8] * Z + e[12]; P[j + 1] = e[1] * X + e[5] * Y + e[9] * Z + e[13]; P[j + 2] = e[2] * X + e[6] * Y + e[10] * Z + e[14];
+    const a0 = e[0] * mx + e[4] * my + e[8] * mz, a1 = e[1] * mx + e[5] * my + e[9] * mz, a2 = e[2] * mx + e[6] * my + e[10] * mz, l = Math.sqrt(a0 * a0 + a1 * a1 + a2 * a2) || 1; N[j] = a0 / l; N[j + 1] = a1 / l; N[j + 2] = a2 / l;
   }
   private flush(w: Work, lo = 0, hi = w.at.length / 3 - 1) { w.dirty = true; for (const n of ['position', 'normal', 'hurt']) { const a = w.geo.attributes[n] as THREE.BufferAttribute; a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize); a.needsUpdate = true; } }
   /** Разбивает стёкла света в углу машины */
@@ -144,6 +146,16 @@ export class Dents {
   /** Повторяет старые удары на заново подготовленном кузове */
   replay(list: Dent[], dark: number) { for (const q of list) this.add(q); this.run(1e9); for (let c = 1; c < 16; c *= 2) if (dark & c) this.smash(c); }
   dispose() { this.heal(); for (const m of [...this.work.keys()]) this.drop(m); }
+  private static heat = 44; private static dummy: Dents | null = null;
+  /** Мнёт невидимую коробку понемногу за кадр. Браузер ускоряет расчёт только после тысяч повторов, и без разогрева первая вмятина на слабом телефоне появлялась секунды через две. false — уже разогрето */
+  static warm(ms: number) {
+    if (Dents.heat <= 0) return false; const D = (Dents.dummy ??= new Dents([{ y: 0.331, z: 1.41, R: 0.332 }, { y: 0.331, z: -1.41, R: 0.332 }], 0.17)), n = D.work.size;
+    if (n < 3) {
+      const g = new THREE.BoxGeometry(1.8, 0.8, 4.4, 8 - n, 6 - n, 18 - n).translate(0, 0.6, 0), m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ name: ['paint', 'trim', 'lights'][n] })); g.userData.fine = true; D.part(m, new THREE.Matrix4()); D.work.get(m)!.dense = n === 1; D.ready = true; return true;
+    }
+    if (!D.busy) { const k = Dents.heat-- % 4, s = k & 1 ? 0.99 : -0.99, at = k < 2 ? { x: 0.21 * s, z: 2.21 * s, nx: 0.01, nz: -s } : { x: 0.91 * s, z: 0.41, nx: -s, nz: 0.01 }; D.add({ ...at, y: 0.56, d: 0.17, r: 0.91 }); }
+    D.run(ms); if (Dents.heat <= 0) { D.dispose(); Dents.dummy = null; } return true;
+  }
 }
 
 const NOISE = `varying vec4 vHurt; float hHash(vec3 p){ p = fract(p * vec3(.1031, .103, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }

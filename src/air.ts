@@ -54,3 +54,15 @@ Object.defineProperty(THREE.Material.prototype, 'onBeforeCompile', {
   configurable: true, get(this: THREE.Material) { return hooks.get(this) ?? plain; },
   set(this: THREE.Material, f: Hook) { const g: Hook = (s, r) => { s.uniforms.airCube = airCube; s.uniforms.shineCube = shineCube; f.call(this, s, r); }; g.toString = () => f.toString(); hooks.set(this, g); },
 });
+
+/** Очередь рисования: своя машина (−1), предметы (0), земля, листва (1), небо. Закрытое ближними предметами видеочип потом не считает */
+export const GROUND = 0.5;
+/** Своя машина рисуется первой: она закрывает больше всего */
+export const ahead = (root: THREE.Object3D) => root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.renderOrder && ![m.material].flat().some((a) => a.transparent)) m.renderOrder = -1; });
+/** Небо последним и только там, где его видно. Само three рисует его первым на весь экран */
+export function skyBox() {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { airCube }, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); gl_Position.z = gl_Position.w; }',
+    fragmentShader: 'uniform samplerCube airCube; varying vec3 d;\nvoid main(){ gl_FragColor = textureCube(airCube, d);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+  m.frustumCulled = false; m.renderOrder = 2; m.onBeforeRender = (_r, _s, cam) => { m.matrixWorld.copyPosition(cam.matrixWorld); }; return m;
+}

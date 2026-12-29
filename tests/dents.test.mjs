@@ -52,3 +52,7 @@ test('машина потока: копия делается по частям, 
   const now = new Dents(WH), twin = part(); now.prepare([[twin, new THREE.Matrix4()]]); now.add(nose()); now.run(1e9); assert.deepEqual(all[0].geometry.attributes.position.array, twin.geometry.attributes.position.array);
   D.heal(); all.forEach((m, i) => assert.equal(m.geometry, orig[i])); D.soon(list()); D.add(nose()); D.run(0); D.heal(); assert.ok(!D.busy && !D.ready); all.forEach((m, i) => assert.equal(m.geometry, orig[i], 'машина уехала раньше, чем её доделали'));
 });
+test('разогрев: заканчивается сам и не меняет настоящие вмятины', () => {
+  const hit = () => { const m = new THREE.Mesh(box(), new THREE.MeshBasicMaterial({ name: 'paint' })), D = new Dents(WH, 0.2); D.prepare([[m, new THREE.Matrix4()]]); D.add(nose()); D.run(1e9); return [...m.geometry.attributes.position.array]; };
+  const before = hit(); let n = 0; while (Dents.warm(5)) assert.ok(++n < 2000, 'разогрев не кончается'); assert.ok(n > 3); assert.equal(Dents.warm(5), false); assert.deepEqual(hit(), before);
+});
