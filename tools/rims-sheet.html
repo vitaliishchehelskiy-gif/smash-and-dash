@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Картинки дисков</title>
+<!-- npm run dev, открыть /tools/rims-sheet.html: холст с картинками всех дисков в порядке RIMS → src/rims.webp. ?one=имя — один диск крупно -->
+<style>body{margin:0;background:#3c3c3c}</style><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RIMS } from '/src/config.ts';
+const q = new URLSearchParams(location.search), list = q.get('one') ? q.get('one').split(',') : RIMS.map((r) => r.id), cols = Math.min(5, list.length), rows = Math.ceil(list.length / cols), px = +(q.get('px') ?? 128), c = document.getElementById('c');
+const r = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(cols * px, rows * px); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.setScissorTest(true);
+const env = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.02).texture, cam = new THREE.PerspectiveCamera(20, 1, 0.1, 50); cam.position.set(5.65, 0.75, 2.05); cam.lookAt(-0.28, 0, 0);
+for (const [i, id] of list.entries()) {
+  const g = await new GLTFLoader().loadAsync(`/models/rims/${id}.glb`), s = new THREE.Scene(); s.environment = env; s.environmentIntensity = 1.1; s.add(g.scene); const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(4, 5, 4); s.add(l);
+  const x = (i % cols) * px, y = (rows - 1 - Math.floor(i / cols)) * px; r.setViewport(x, y, px, px); r.setScissor(x, y, px, px); r.render(s, cam);
+}
+document.title = 'готово';
+</script>
