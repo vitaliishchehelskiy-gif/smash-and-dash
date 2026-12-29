@@ -1,6 +1,7 @@
 // Обвес «Дайтона» для Громилы: накладные арки на болтах, компрессор сквозь капот, высокое крыло-арка, губа с рёбрами, диффузор.
 import * as THREE from 'three';
-import { bolt, dense, DIM, done, Field, hood, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type Skin, type V } from './kit.ts';
+import { bolt, dense, DIM, done, Field, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type Skin, type V } from './kit.ts';
+import { hood } from './hoods.ts';
 
 export function kit1(b: Body, spoiler: boolean, blower: boolean): Piece[] {
   const d = DIM.car1, out: Piece[] = [], F = new Field(b.parts, (p, m) => !/^(steering|mirror|hood|trunk)/.test(p) && m !== 'glass' && m !== 'interior'), P = new Field(b.parts, (p, m) => m === 'paint' && !/^(mirror|hood)/.test(p));

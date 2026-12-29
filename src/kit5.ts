@@ -1,6 +1,7 @@
 // Обвес «Ле-Ман» для Кометы: плоский сплиттер с клыками, жабры на передних крыльях, двойные пороги, крылышки над задними колёсами, диффузор с красными рёбрами, гоночное крыло.
 import * as THREE from 'three';
-import { bolt, box, dense, DIM, done, Field, loft, mend, outline, panel, span, step, sweep, wing, type Body, type P2, type Piece, type Skin, type V } from './kit.ts';
+import { bolt, box, dense, DIM, done, Field, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type Skin, type V } from './kit.ts';
+import { RACE, race } from './aero.ts';
 
 export function kit5(b: Body, spoiler: boolean): Piece[] {
   const d = DIM.car5, out: Piece[] = [], F = new Field(b.parts, (p, m) => !/^(steering|mirror|top|hood|trunk)/.test(p) && m !== 'glass' && m !== 'interior'), P = new Field(b.parts, (p, m) => m === 'paint' && !/^(mirror|top)/.test(p));
@@ -53,5 +54,5 @@ export function kit5(b: Body, spoiler: boolean): Piece[] {
   const rq = dense(outline(F, -1, d.rear.at, hr.z - hr.R - 0.05), 90), c5 = rq.findIndex((p) => p[0] > 0.52) / 89;
   back.push(...sweep(-1, rq, (_, u) => { const o = 0.045 - 0.02 * step(0.85, 1, u), h = 0.03 * step(0.8, 1, u), y = 0.19; return [[-0.1, y], [o - 0.006, y + 0.002], [o - 0.002, y + 0.01 + h], [o + 0.002, y + 0.008 + h], [o, y - 0.008], [-0.1, y - 0.012]]; }, c5));
   add('bumper_rear', 'skin', back, 0.55); add('bumper_rear', 'belt', [...edge, ...rain]); add('bumper_rear', 'dark', frame);
-  if (spoiler) out.push(...wing(b, 'gtr')); return out;
+  if (spoiler) out.push(...race(b, RACE['car5:max'])); return out;
 }

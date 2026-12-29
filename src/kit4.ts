@@ -1,6 +1,7 @@
 // Обвес «Автобан» для Барона: двухъярусная губа со ступенькой, пороги с ребром, диффузор с плавниками и овальными окнами труб, спойлер на ножках.
 import * as THREE from 'three';
-import { dense, DIM, done, Field, floatWing, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type V } from './kit.ts';
+import { dense, DIM, done, Field, loft, mend, outline, panel, span, step, sweep, type Body, type P2, type Piece, type V } from './kit.ts';
+import { floatWing } from './aero.ts';
 
 export function kit4(b: Body, spoiler: boolean): Piece[] {
   const d = DIM.car4, out: Piece[] = [], F = new Field(b.parts, (p, m) => !/^(steering|mirror|top|hood|trunk)/.test(p) && m !== 'glass' && m !== 'interior');

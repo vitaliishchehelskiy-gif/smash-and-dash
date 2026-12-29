@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 export type V = [number, number, number];
 /** paint — всегда в цвет кузова, skin — выбранная отделка */
-export type Skin = 'paint' | 'skin' | 'dark' | 'chrome' | 'steel' | 'titan' | 'belt' | 'carbon' | 'mesh' | 'satin';
+export type Skin = 'paint' | 'skin' | 'dark' | 'chrome' | 'steel' | 'titan' | 'belt' | 'carbon' | 'mesh' | 'satin' | 'hole';
 export interface Piece { part: string; geo: THREE.BufferGeometry; mat: Skin }
 
 /** Замеры кузова: лучи вдоль осей по треугольникам выбранных деталей, в осях машины */
@@ -44,7 +44,7 @@ export function mend(a: (number | null)[], smooth = 1): number[] {
   return r;
 }
 /** Гладкая поверхность по замерам (наименьшие квадраты): деталь не повторяет мелкие неровности кузова */
-function fit(rows: number[][], v: number[]): (r: number[]) => number {
+export function fit(rows: number[][], v: number[]): (r: number[]) => number {
   const n = rows[0].length, A = Array.from({ length: n }, (_, i) => [...Array.from({ length: n }, (_, j) => rows.reduce((q, r) => q + r[i] * r[j], i === j ? 1e-9 : 0)), rows.reduce((q, r, k) => q + r[i] * v[k], 0)]);
   for (let i = 0; i < n; i++) { let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[p][i])) p = k; [A[i], A[p]] = [A[p], A[i]]; for (let k = 0; k < n; k++) if (k !== i) { const q = A[k][i] / A[i][i]; for (let j = i; j <= n; j++) A[k][j] -= q * A[i][j]; } }
   const c = A.map((r, i) => r[n] / r[i]); return (r) => r.reduce((q, x, i) => q + x * c[i], 0);
@@ -94,122 +94,6 @@ export const DIM: Record<string, Dim> = {
 };
 export interface Body { id: string; parts: Map<string, THREE.Object3D>; hubs: { x: number; y: number; z: number; R: number }[] }
 
-export function wing(b: Body, kind: string): Piece[] {
-  const d = DIM[b.id], [z0, z1] = d.deck, F = new Field(b.parts, (p, m) => (p === 'trunk' || p === 'body' || p === 'top') && m === 'paint'), n = 25, out: Piece[] = [], g: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [], steel: THREE.BufferGeometry[] = [];
-  const yAt = (x: number, z: number) => { const a = F.hit(1, 1, x, z), c = F.hit(1, 1, -x, z); return a === null ? c : c === null ? a : Math.max(a, c); }, ref = yAt(0, z0) ?? 1;
-  const low = kind === 'lip' || kind === 'duck', w = (() => { let q = d.deck[2] * (low ? { car4: 0.86, car5: 0.8 }[b.id] ?? 1 : 1); const zq = z0 + (z1 - z0) * 0.55, c = yAt(0, zq); while (c !== null && q > 0.4 && (yAt(q, zq) ?? -9) < c - 0.04) q -= 0.01; return q; })(), xs = span(-w, w, n);
-  // Задняя кромка: последняя точка, где крышка ещё не ушла вниз
-  const edge = xs.map((x) => { let last: number | null = null; for (let z = z0; z >= z1; z -= 0.01) { const y = yAt(x, z); if (y !== null && y > ref - 0.13) last = z; } return last; }), eZ = even(xs, edge), ez = xs.map(eZ), eY = even(xs, xs.map((x, i) => yAt(x, ez[i] + 0.02))), ey = xs.map(eY);
-  if (kind === 'lip' || kind === 'duck') {
-    // Плавный подъём от крышки к задней кромке, к краям ниже; передняя кромка ровная, низ утоплен в крышку
-    const H = kind === 'lip' ? 0.036 : 0.09, D = kind === 'lip' ? 0.1 : 0.2, U = [1, 0.8, 0.6, 0.4, 0.2, 0.05], X = span(-Math.PI / 2, Math.PI / 2, 41).map((a) => Math.sin(a) * w), k = X.map((x) => Math.sqrt(Math.max(0, 1 - Math.max(0, (Math.abs(x / w) - 0.8) / 0.2) ** 2))); // высота одна по всей ширине, края закруглены
-    const at = U.map((u) => { const q = even(xs, xs.map((x, i) => yAt(x, ez[i] + D * u))); return X.map(q); });
-    g.push(loft(X.map((x, i): V[] => { const h = 0.006 + (H - 0.006) * k[i], ey = X.map(eY), ez = X.map(eZ), back = ez[i] - 0.004 - h * 0.35; return [[x, at[0][i] - 0.03, ez[i] + D], ...U.map((u, m): V => [x, at[m][i] + 0.005 + (h - 0.005) * (1 - u) ** 1.7, ez[i] + D * u]), [x, ey[i] + h, back], [x, ey[i] + h - 0.008, back - 0.002], [x, ey[i] - 0.004, ez[i] + 0.004], [x, ey[i] - 0.03, ez[i] + 0.035]]; }), true, true));
-    // карбоновая накладка по задней кромке
-    const bar = X.map((x, i) => ({ x, i })).filter((p) => Math.abs(p.x) < w * 0.975), hy = (i: number) => 0.006 + (H - 0.006) * k[i], zb = (i: number) => eZ(X[i]) - 0.004 - hy(i) * 0.35, yb = (i: number) => eY(X[i]) + hy(i);
-    dark.push(loft(bar.map(({ x, i }): V[] => { const y = yb(i), z = zb(i); return [[x, y - 0.012, z + 0.03], [x, y + 0.004, z + 0.018], [x, y + 0.009, z - 0.004], [x, y + 0.006, z - 0.007], [x, y - 0.012, z - 0.003]]; }), true, true));
-    return [{ part: 'trunk', geo: done(g, 0.7), mat: 'skin' }, { part: 'trunk', geo: done(dark, 0.7), mat: 'carbon' }];
-  }
-  /** Профиль крыла: сначала верх от носка к хвосту, потом низ; выгнут вниз, как у гоночных */
-  const foil = (c: number, th: number, a: number): [number, number][] => { const p: [number, number][] = [], M = 14; for (const s of [1, -1]) for (let i = 0; i <= M; i++) { if (s < 0 && (i === 0 || i === M)) continue; const j = s > 0 ? i / M : 1 - i / M, q = (1 - Math.cos(j * Math.PI)) / 2, t = (th / c) * 5 * (0.2969 * Math.sqrt(q) - 0.126 * q - 0.3516 * q * q + 0.2843 * q ** 3 - 0.1 * q ** 4) + 0.004, y = c * (t * s - 0.07 * Math.sin(q * Math.PI)), z = -(q - 0.35) * c; p.push([z * Math.cos(a) + y * Math.sin(a), y * Math.cos(a) - z * Math.sin(a)]); } return p; };
-  if (kind === 'float') { // тонкое крыло над кромкой багажника: концы опущены, середина на двух ножках
-    const W = w * 1.02, X = span(-W, W, 45), f = foil(0.165, 0.017, 0.1), h = (x: number) => 0.024 + 0.042 * ease((1 - Math.abs(x) / W) / 0.3), z = (x: number) => eZ(x) + 0.028;
-    g.push(loft(X.map((x): V[] => f.map(([q, v]) => [x, eY(x) + h(x) + v, z(x) + q])), true, true));
-    g.push(loft(span(-w * 0.97, w * 0.97, 41).map((x): V[] => { const y = eY(x), e = eZ(x), at = (o: number) => yAt(x, e + o) ?? y; return [[x, at(0.11) - 0.01, e + 0.11], [x, at(0.1) + 0.005, e + 0.1], [x, at(0.05) + 0.007, e + 0.05], [x, y + 0.012, e - 0.004], [x, y + 0.002, e - 0.008], [x, y - 0.015, e + 0.01]]; }), true, true));
-    for (const x of [-0.46, 0.46].map((k) => k * w)) { const y = eY(x), q = z(x); g.push(panel(x, 0.014, [[q + 0.045, y - 0.004], [q + 0.03, y + h(x) + 0.001], [q - 0.03, y + h(x) - 0.006], [q - 0.02, y - 0.004]], 0.004)); }
-    return [{ part: 'trunk', geo: done(g, 0.6), mat: 'skin' }];
-  }
-  const cz = ez[(n - 1) / 2], cy = ey[(n - 1) / 2], deck = (x: number) => { const i = Math.min(n - 1, Math.max(0, Math.round(((x + w) / (2 * w)) * (n - 1)))); return { y: ey[i], z: ez[i] }; };
-  if (kind === 'arch') { // крыло одной дугой, концы стоят на крышке
-    const W = w * 0.93, top = cy + 0.13, R = 0.06, end = deck(W), ze = end.z + 0.135, zm = cz + 0.1, path: { x: number; y: number; n: [number, number] }[] = [];
-    for (const y of span(end.y + 0.02, top - R, 6)) path.push({ x: W, y, n: [1, 0] }); for (const a of span(0, Math.PI / 2, 11).slice(1)) path.push({ x: W - R + Math.cos(a) * R, y: top - R + Math.sin(a) * R, n: [Math.cos(a), Math.sin(a)] }); for (const x of span(W - R, 0, 12).slice(1)) path.push({ x, y: top, n: [0, 1] });
-    const full = [...path, ...path.slice(0, -1).reverse().map((p) => ({ x: -p.x, y: p.y, n: [-p.n[0], p.n[1]] as [number, number] }))], c = 0.15, a = foil(c, 0.026, 0);
-    const legs = [{ ...full[0], y: -9 }, ...full, { ...full[full.length - 1], y: -9 }]; g.push(loft(legs.map((p): V[] => { const k = Math.min(1, Math.abs(p.x) / W) ** 2, z = zm + (ze - zm) * k; return a.map(([q, v]) => [p.x + p.n[0] * v, p.y < 0 ? (yAt(p.x + p.n[0] * v, z + q) ?? end.y) - 0.012 : p.y + p.n[1] * (v - q * 0.1), z + q] as V); }), true, true));
-    // дополнительный стоп-сигнал в хвосте дуги
-    const [q, v] = a[14], red = box([-0.17, top + v - q * 0.1 - 0.004, zm + q - 0.003], [0.17, top + v - q * 0.1 + 0.005, zm + q + 0.012]);
-    return [{ part: 'trunk', geo: done(g, 0.7), mat: 'skin' }, { part: 'trunk', geo: done([red]), mat: 'belt' }];
-  }
-  const big = kind === 'double', max = kind === 'gtr' /* большое крыло из обвеса «Ле-Ман» */, H = max ? 0.34 : (big ? 0.33 : 0.27) * (b.id === 'car3' ? 0.7 : 1), W = max ? 0.9 : Math.max(0.72, w * 1.02), zc = cz + (max ? -0.07 : 0.02), c = max ? 0.31 : 0.27;
-  const plane = (y: number, ch: number, a: number, z: number) => { const f = foil(ch, 0.032, a); g.push(loft(span(-W, W, 25).map((x): V[] => { return f.map(([q, v]) => [x, y + v, z + q] as V); }), true, true)); };
-  /** Высота поверхности крыла в точке at: s 1 — верх, -1 — низ */
-  const face = (y: number, ch: number, a: number, z: number, at: number, s: number) => { const f = foil(ch, 0.032, a), l = s > 0 ? f.slice(0, 15) : [f[0], ...f.slice(15).reverse(), f[14]]; for (let i = 1; i < l.length; i++) { const [z1, y1] = l[i - 1], [z2, y2] = l[i], q = (at - z - z1) / (z2 - z1); if (q >= 0 && q <= 1) return y + y1 + (y2 - y1) * q; } return y; };
-  /** Закрылок-гребешок по хвосту крыла */
-  const gurney = (y: number, ch: number, a: number, z: number) => { const [q, v] = foil(ch, 0.032, a)[14]; dark.push(box([-W + 0.006, y + v - 0.004, z + q - 0.002], [W - 0.006, y + v + 0.014, z + q + 0.002])); };
-  const yT = cy + H, yL = cy + H * 0.5; plane(yT, c, 0.16, zc); gurney(yT, c, 0.16, zc); if (big) plane(yL, c * 0.72, 0.1, zc + 0.03);
-  for (const s of [-1, 1]) {
-    // боковина: скруглённая пластина с прорезями и болтами
-    const x = s * (W + 0.004), top = yT + 0.04, lo = yT - (big ? H * 0.5 + 0.075 : max ? 0.15 : 0.095), slots = (big ? [0, 1, 2, 3] : [0, 1, 2]).map((i): [number, number][] => { const z = zc - 0.085 - i * 0.026, y = yT - (big ? 0.03 : 0.022); return [[z, y], [z - 0.011, y], [z - 0.002, y - 0.036], [z + 0.009, y - 0.036]]; });
-    dark.push(panel(x, 0.009, [[zc + 0.125, yT - 0.012], [zc + 0.075, top - 0.006], [zc - 0.19, top + 0.024], [zc - 0.215, top + 0.02], [zc - 0.205, yT - 0.02], [zc - 0.15, lo + 0.014], [zc - 0.05, lo], [zc + 0.1, lo + 0.004], [zc + 0.13, lo + 0.03]], 0.02, slots));
-    for (const [y, z] of [[yT + 0.004, zc + 0.05], [yT - 0.018, zc - 0.03], ...(big ? [[yL, zc + 0.05], [yL - 0.008, zc - 0.02]] : [])]) steel.push(...bolt([x + s * 0.0045, y, z], [s, 0, 0], 0.006));
-    // стойка: у одиночного крыла держит сверху «лебединой шеей», у двойного подпирает снизу
-    const px = s * w * (big ? 0.42 : 0.55), k = deck(px), a = k.z + 0.05, e = k.z + 0.215, pts = span(px - 0.036, px + 0.036, 5).flatMap((x) => span(a - 0.012, e + 0.012, 9).map((z) => [x, z, yAt(x, z) ?? k.y])), B = (x: number, z: number) => [1, x - px, z - k.z, (z - k.z) ** 2], pf = fit(pts.map(([x, z]) => B(x, z)), pts.map((p) => p[2])), rise = Math.min(0.008, Math.max(...pts.map(([x, z, v]) => v - pf(B(x, z))))), YY = (x: number, z: number) => pf(B(x, z)) + rise, Y = (z: number) => YY(px, z), up = (z: number) => face(yT, c, 0.16, zc, z, 1);
-    if (big) { const un = (z: number) => face(yL, c * 0.72, 0.1, zc + 0.03, z, -1) + 0.003, t2 = (z: number) => face(yT, c, 0.16, zc, z, -1) + 0.003, o2 = (z: number) => face(yL, c * 0.72, 0.1, zc + 0.03, z, 1) - 0.003;
-      dark.push(panel(px, 0.012, [[e, Y(e) - 0.008], [zc + 0.09, un(zc + 0.09)], [zc - 0.05, un(zc - 0.05)], [a, Y(a) - 0.008]], 0.006, [[[(e + a) / 2 + 0.035, k.y + 0.035], [zc + 0.045, un(zc) - 0.022], [zc - 0.015, un(zc) - 0.022], [(e + a) / 2 - 0.04, k.y + 0.035]]]), panel(px, 0.012, [[zc + 0.075, o2(zc + 0.075)], [zc + 0.05, t2(zc + 0.05)], [zc - 0.06, t2(zc - 0.06)], [zc - 0.045, o2(zc - 0.045)]], 0.004));
-    } else { const n = zc + 0.095, hi = up(zc + 0.05);
-      dark.push(panel(px, 0.012, [[e, Y(e) - 0.008], [n + 0.06, yT - H * 0.35], [n + 0.055, hi + 0.012], [n + 0.005, hi + 0.045], [zc - 0.07, up(zc - 0.07) + 0.026], [zc - 0.08, up(zc - 0.08) - 0.003], [zc - 0.01, up(zc - 0.01) - 0.003], [zc + 0.055, hi - 0.002], [n + 0.014, hi + 0.004], [n + 0.018, yT - 0.012], [n - 0.03, yT - H * 0.5], [a, Y(a) - 0.008]], 0.016, [[[(e + a) / 2 + 0.03, k.y + 0.04], [n + 0.02, yT - H * 0.5], [n - 0.008, yT - H * 0.5], [(e + a) / 2 - 0.035, k.y + 0.04]]])); for (const z of [zc - 0.055, zc + 0.02]) for (const q of [-1, 1]) steel.push(...bolt([px + q * 0.006, up(z) + 0.012, z], [q, 0, 0], 0.005)); }
-    // опорная площадка по форме крышки, четыре болта
-    const foot = span(a - 0.012, e + 0.012, 9), wide = 0.034; dark.push(loft(foot.map((z, i): V[] => { const q = i === 0 || i === 8 ? 0.022 : wide, P = (o: number, h: number): V => [px + o, YY(px + o, z) + h, z]; return [P(-q, -0.014), P(-q, 0.003), P(-q + 0.004, 0.006), P(q - 0.004, 0.006), P(q, 0.003), P(q, -0.014)]; }), true, true));
-    for (const z of [a + 0.012, e - 0.012]) for (const q of [-1, 1]) steel.push(...bolt([px + q * 0.021, YY(px + q * 0.021, z) + 0.007, z], [0, 1, 0], 0.0065));
-  }
-  out.push({ part: 'trunk', geo: done(g, 0.7), mat: 'skin' }, { part: 'trunk', geo: done(dark, 0.5), mat: 'carbon' }, { part: 'trunk', geo: done(steel), mat: 'steel' }); return out;
-}
-
-export function hood(b: Body, kind: string): Piece[] {
-  const d = DIM[b.id], [hw, zf, zb] = d.hood, F = new Field(b.parts, (p, m) => p === 'hood' && m === 'paint'), L = zf - zb, skin: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [], net: THREE.BufferGeometry[] = [], steel: THREE.BufferGeometry[] = [], y = (x: number, z: number) => { for (const [i, j] of [[0, 0], [0, -0.012], [0.012, 0], [0, -0.03], [-0.03, 0], [0, -0.06], [0, -0.1], [0, 0.05]]) { const a = F.hit(1, 1, x + i, z + j), c = F.hit(1, 1, -x - i, z + j); if (a !== null || c !== null) return Math.max(a ?? -9, c ?? -9); } return null; }; // щель между панелями — берём высоту рядом
-  const o3 = b.id === 'car3'; // у Осы на капоте свои воздухозаборники: накладка закрывает их целиком или встаёт между ними
-  /** Выровненный капот под деталью: S — гладкая высота, приподнятая над самым высоким местом */
-  const base = (x0: number, x1: number, z0: number, z1: number) => { const B = (x: number, z: number) => x0 * x1 > 0 ? [1, Math.abs(x), x * x, z, z * z, Math.abs(x) * z] : [1, x * x, x ** 4, z, z * z, x * x * z], P: [number, number, number][] = []; for (const x of span(x0, x1, 11)) for (const z of span(z0, z1, 15)) { const v = y(x, z); if (v !== null) P.push([x, z, v]); } const q = fit(P.map((p) => B(p[0], p[1])), P.map((p) => p[2])), up = Math.min(o3 ? (kind === 'vents' ? 0.045 : 0.02) : 0.01, Math.max(...P.map((p) => p[2] - q(B(p[0], p[1]))))); return (x: number, z: number) => q(B(x, z)) + up; };
-  /** Выступ с проёмом: open 1 — вперёд, -1 — назад; контур ровный, стенки уходят в капот */
-  const bump = (x0: number, x1: number, z0: number, z1: number, H: number, open: number) => {
-    const off = (z: number) => [x0, (x0 + x1) / 2, x1].some((x) => y(x, z) === null); for (let k = 0; k < 30 && off(z0); k++) z0 -= 0.02; for (let k = 0; k < 30 && off(z1); k++) z1 += 0.02; // не выходим за край капота
-    const S = base(x0, x1, z0, z1), cx = (x0 + x1) / 2, hx = (x1 - x0) / 2, E = 0.006, nz = 25, T = span(0, Math.PI, 25), P: V[][] = [];
-    for (let i = 0; i < nz; i++) { const l = i / (nz - 1), q = open > 0 ? Math.sin((l * Math.PI) / 2) : 1 - Math.cos((l * Math.PI) / 2), c0 = Math.min(1, (open > 0 ? 1 - q : q) / 0.1), z = z0 + (z1 - z0) * q, t = open > 0 ? 1 - ease((q - 0.25) / 0.75) : ease(q / 0.85), W = hx * (0.8 + 0.2 * (open > 0 ? 1 - q : q)) * (0.78 + 0.22 * Math.sqrt(1 - (1 - c0) ** 2)); const r = T.map((a): V => { const x = cx - Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** 0.6 * W; return [x, S(x, z) + E + (H - E) * t * Math.sin(a) ** 0.6, z]; }); const A = r[0], C = r[r.length - 1]; P.push([[A[0], A[1] - 0.035, z], ...r, [C[0], C[1] - 0.035, z]]); }
-    const e = open > 0 ? 0 : nz - 1, sh = P[nz - 1 - e], O = P[e], dz = -open * 0.07, up = (r: V[]) => r.slice(1, -1); skin.push(loft(P), loft([up(sh), up(sh).map(([x, v, z]): V => [x, Math.min(v, S(x, z)) - 0.035, z])], false, false, [0, 0, -open]));
-    const I = up(O).map(([x, v, z]): V => [cx + (x - cx) * (1 - 0.02 / hx), Math.max(S(x, z) - 0.004, v - 0.014), z]), deep = I.map(([x, v, z]): V => [cx + (x - cx) * 0.96, v - S(x, z) + S(x, z + dz) - 0.006, z + dz]), floor = I.map(([x, , z]): V => [x, S(x, z) + 0.002, z]);
-    const lipR = up(O).map(([x, v, z]): V[] => { const c0 = [x, v - 0.005, z]; return span(0, Math.PI * 1.75, 8).map((a): V => [c0[0], c0[1] + Math.cos(a) * 0.0075, c0[2] + Math.sin(a) * 0.0075 * open]); }); skin.push(loft([up(O), I], false, false, [0, 0, open]), loft(lipR, true, true)); dark.push(loft([I, deep], false, false, [0, -1, 0]), loft([deep, deep.map(([x, , z]): V => [x, S(x, z) - 0.004, z])], false, false, [0, 0, open])); const mid = I.map(([x, v, z]): V => [cx + (x - cx) * 0.985, v - S(x, z) + S(x, z + dz * 0.35), z + dz * 0.35]); net.push(loft([mid, mid.map(([x, , z]): V => [x, S(x, z) - 0.004, z])], false, false, [0, 0, open])); dark.push(loft([floor, floor.map(([x, v, z]): V => [x, v, z + dz])]));
-  };
-  // замки капота: шайба, штырь и чека
-  if (!o3 && kind !== 'blower') for (const s of [-1, 1]) { const x = s * hw * 0.86, z = zf - L * 0.14, v = y(x, z); if (v !== null) { dark.push(new THREE.CylinderGeometry(0.024, 0.026, 0.006, 24).translate(x, v + 0.002, z)); steel.push(new THREE.CylinderGeometry(0.017, 0.017, 0.004, 20).translate(x, v + 0.006, z), new THREE.CylinderGeometry(0.005, 0.005, 0.03, 10).translate(x, v + 0.018, z), new THREE.TorusGeometry(0.009, 0.0016, 6, 16).rotateY(Math.PI / 2).translate(x, v + 0.022, z), new THREE.CylinderGeometry(0.0016, 0.0016, 0.03, 6).rotateZ(Math.PI / 2).translate(x, v + 0.015, z)); } }
-  if (kind === 'carbon') return steel.length ? [{ part: 'hood', geo: done(dark), mat: 'dark' }, { part: 'hood', geo: done(steel), mat: 'steel' }] : [];
-  if (kind === 'scoop') if (o3) bump(-0.105, 0.105, 1.6, 1.1, 0.06, 1); else bump(-hw * 0.42, hw * 0.42, zf - L * 0.3, zb + L * 0.12, 0.075, 1);
-  if (kind === 'twin') for (const s of [-1, 1]) if (o3) bump(s * 0.3 - 0.2, s * 0.3 + 0.2, 1.71, 1.13, 0.055, 1); else bump(s * hw * 0.5 - 0.115, s * hw * 0.5 + 0.115, zf - L * 0.3, zb + L * 0.28, 0.055, 1);
-  if (kind === 'cowl') if (o3) bump(-0.52, 0.52, 1.74, zb + 0.05, 0.06, -1); else bump(-hw * 0.55, hw * 0.55, zf - L * 0.2, zb + 0.05, 0.065, -1);
-  if (kind === 'vents') for (const s of [-1, 1]) { // ряд наклонных прорезей в чёрных рамках
-    const cx = s * (o3 ? 0.3 : hw * 0.54), W = o3 ? 0.19 : 0.125, D = 0.2, zc = o3 ? 1.53 : zf - L * 0.35 - D, S = base(cx - W - 0.02, cx + W + 0.02, zc + D + 0.02, zc - D - 0.02), n = 5;
-    /** Скруглённая рамка: все точки одной петли */
-    const loop = (o: number, h: number): V[] => { const r = 0.03 + o, a = W + o, c = D + o, p: [number, number][] = []; for (const [i, sx, sz] of [[0, 1, 1], [1, -1, 1], [2, -1, -1], [3, 1, -1]]) { for (const t of span(0, Math.PI / 2, 6)) p.push([sx * (a - r) + Math.cos(t + (i * Math.PI) / 2) * r, sz * (c - r) + Math.sin(t + (i * Math.PI) / 2) * r]); const [x, z] = p[p.length - 1], [X, Z] = [[-(a - r), c], [-a, -(c - r)], [a - r, -c], [a, c - r]][i]; for (const t of [0.2, 0.4, 0.6, 0.8]) p.push([x + (X - x) * t, z + (Z - z) * t]); } return p.map(([x, z]) => [cx + x, S(cx + x, zc + z) + h, zc + z]); };
-    skin.push(loft([loop(0.014, -0.05), loop(0.014, 0.008), loop(0.011, 0.011), loop(0.002, 0.011), loop(0, 0.009), loop(0, 0.001)], true));
-    net.push(loft(span(zc + D, zc - D, 13).map((z) => span(cx - W, cx + W, 9).map((x): V => [x, S(x, z) + 0.001, z]))));
-    const step = (2 * D - 0.02) / n; for (let i = 0; i < n; i++) { const a = zc + D - 0.012 - step * i, w2 = W - 0.002, row = (z: number, h: number) => span(cx - w2, cx + w2, 9).map((x): V => [x, S(x, z) + h, z]); skin.push(loft([row(a, 0.002), row(a - step * 0.62, 0.0095), row(a - step * 0.66, 0.008), row(a - step * 0.62, 0.004)])); }
-    for (const i of [-1, 1]) for (const j of [-1, 1]) { const x = cx + i * (W + 0.0065), z = zc + j * D * 0.62; steel.push(...bolt([x, S(x, z) + 0.0105, z], [0, 1, 0], 0.0045)); }
-  }
-  if (kind === 'blower') {
-    const z = zb + L * 0.52, S = base(-0.2, 0.2, z + 0.28, z - 0.28), yb = S(0, z) + 0.004, ch: THREE.BufferGeometry[] = [], belt: THREE.BufferGeometry[] = [];
-    const oval = (hx: number, hy: number, cyy: number, zz: number, n = 40, p = 0.55): V[] => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, c = Math.cos(a), q = Math.sin(a); return [Math.sign(c) * Math.abs(c) ** p * hx, cyy + Math.sign(q) * Math.abs(q) ** p * hy, zz]; });
-    const flat = (hx: number, hz: number, h: number, n = 48): V[] => oval(hx, hz, 0, 0, n, 0.35).map(([x, v]): V => [x, S(x, z + v) + h, z + v]);
-    dark.push(loft([flat(0.19, 0.27, -0.03), flat(0.19, 0.27, 0.008), flat(0.183, 0.263, 0.013), flat(0.16, 0.24, 0.013), flat(0.155, 0.235, 0.002)], true)); net.push(loft([flat(0.157, 0.237, 0.003), flat(0.01, 0.01, 0.003)], true)); // резиновый ворот и сетка вокруг мотора
-    const block = (hx: number, y0: number, y1: number, za: number, zz: number, e = 0.006): THREE.BufferGeometry => { const r = (h: number, o: number): V[] => oval(hx - o, (za - zz) / 2 - o, 0, 0, 40, 0.25).map(([x, v]): V => [x, h, (za + zz) / 2 + v]); return loft([r(y0, 0), r(y1 - e, 0), r(y1, e)], true, true); };
-    steel.push(block(0.115, yb - 0.08, yb + 0.04, z + 0.19, z - 0.21), block(0.135, yb + 0.04, yb + 0.05, z + 0.2, z - 0.22, 0.002)); // коллектор и фланец
-    // корпус нагнетателя с рёбрами
-    const cv = yb + 0.118, R = (zz: number, o: number, rib: number): V[] => Array.from({ length: 96 }, (_, i) => { const a = (i / 96) * Math.PI * 2, c = Math.cos(a), q = Math.sin(a), k = q > 0.12 && i % 6 < 2 ? rib : 0; return [Math.sign(c) * Math.abs(c) ** 0.7 * (0.128 + k - o), cv + Math.sign(q) * Math.abs(q) ** 0.7 * (0.068 + k - o), zz]; });
-    ch.push(loft([R(z + 0.165, 0.004, 0), R(z + 0.155, 0, 0.009), R(z - 0.185, 0, 0.009), R(z - 0.195, 0.004, 0)], true, true));
-    for (const [a, c] of [[z + 0.165, z + 0.183], [z - 0.195, z - 0.21]]) { steel.push(loft([oval(0.14, 0.079, cv, a, 48, 0.7), oval(0.14, 0.079, cv, c - Math.sign(c - a) * 0.003, 48, 0.7), oval(0.137, 0.076, cv, c, 48, 0.7)], true, true)); for (let i = 0; i < 10; i++) { const p = oval(0.13, 0.069, cv, c, 10, 0.7)[i]; ch.push(...bolt(p, [0, 0, Math.sign(c - a)], 0.0055)); } }
-    // шкивы, зубчатый ремень
-    const wheel = (x: number, v: number, r: number, zz: number) => { ch.push(new THREE.LatheGeometry([[0.012, 0.026], [0.016, 0.03], [r * 0.45, 0.026], [r * 0.55, 0.014], [r * 0.84, 0.014], [r * 0.9, 0.028], [r, 0.028], [r, 0.024], [r * 0.95, 0.022], [r * 0.95, -0.022], [r, -0.024], [r, -0.028], [0.01, -0.028]].map(([a, c]) => new THREE.Vector2(a, c)), 36).rotateX(Math.PI / 2).translate(x, v, zz)); for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; dark.push(new THREE.CylinderGeometry(r * 0.12, r * 0.12, 0.002, 12).rotateX(Math.PI / 2).translate(x + Math.cos(a) * r * 0.7, v + Math.sin(a) * r * 0.7, zz + 0.0155)); } ch.push(...bolt([x, v, zz + 0.03], [0, 0, 1], 0.008)); };
-    const pz = z + 0.215, u1 = { v: cv + 0.004, r: 0.058 }, u2 = { v: yb - 0.004, r: 0.046 }; wheel(0, u1.v, u1.r, pz); wheel(0, u2.v, u2.r, pz); steel.push(new THREE.CylinderGeometry(0.018, 0.022, 0.05, 20).rotateX(Math.PI / 2).translate(0, u1.v, pz - 0.03));
-    const tilt = Math.asin((u1.r - u2.r) / (u1.v - u2.v)), loop: [number, number, number, number][] = []; for (let i = 0; i <= 60; i++) { const a = -tilt + (i / 60) * (Math.PI + 2 * tilt); loop.push([Math.cos(a) * u1.r, u1.v + Math.sin(a) * u1.r, Math.cos(a), Math.sin(a)]); } for (let i = 1; i < 14; i++) { const q = i / 14, a = Math.PI + tilt; loop.push([Math.cos(a) * (u1.r + (u2.r - u1.r) * q), u1.v + Math.sin(a) * u1.r + (u2.v + Math.sin(a) * u2.r - u1.v - Math.sin(a) * u1.r) * q, Math.cos(a), Math.sin(a)]); } for (let i = 0; i <= 40; i++) { const a = Math.PI + tilt + (i / 40) * (Math.PI - 2 * tilt); loop.push([Math.cos(a) * u2.r, u2.v + Math.sin(a) * u2.r, Math.cos(a), Math.sin(a)]); } for (let i = 1; i < 14; i++) { const q = i / 14, a = -tilt; loop.push([Math.cos(a) * (u2.r + (u1.r - u2.r) * q), u2.v + Math.sin(a) * u2.r + (u1.v + Math.sin(a) * u1.r - u2.v - Math.sin(a) * u2.r) * q, Math.cos(a), Math.sin(a)]); }
-    const rung = (o: number, zz: number): V[] => loop.map(([x, v, nx, ny], i) => { const k = o + (o > 0.003 && i % 2 ? -0.0025 : 0); return [x + nx * k, v + ny * k, zz]; }); dark.push(loft([rung(0, pz - 0.02), rung(0.006, pz - 0.02), rung(0.006, pz + 0.02), rung(0, pz + 0.02)], true));
-    // карбюраторы и ковш с тремя заслонками
-    const t = cv + 0.07; steel.push(block(0.085, t - 0.006, t + 0.03, z + 0.09, z - 0.13)); for (const q of [-0.07, 0.03]) for (const s of [-1, 1]) { ch.push(new THREE.CylinderGeometry(0.017, 0.017, 0.03, 16).rotateZ(Math.PI / 2).translate(s * 0.092, t + 0.012, z + q)); belt.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.106, t + 0.012, z + q], [0.135, t + 0.006, z + q - 0.01], [0.142, t - 0.04, z + q - 0.03], [0.13, yb + 0.05, z + q - 0.04]].map(([a, v, e]) => new THREE.Vector3(a * s, v, e))), 20, 0.005, 8)); }
-    const b0 = t + 0.028, sc = (k: number, hx: number, h: number, o = 0) => oval(hx - o, h / 2 - o, b0 + h / 2, k, 44, 0.45), body = [[-0.165, 0.055, 0.03], [-0.16, 0.075, 0.042], [-0.13, 0.095, 0.06], [-0.06, 0.112, 0.08], [0.04, 0.124, 0.092], [0.11, 0.132, 0.098], [0.13, 0.136, 0.102]].map(([k, hx, h]) => sc(z + k, hx, h));
-    skin.push(loft([...body, sc(z + 0.137, 0.135, 0.101, 0.002), sc(z + 0.137, 0.135, 0.101, 0.008), sc(z + 0.1, 0.132, 0.098, 0.011), sc(z + 0.07, 0.128, 0.094, 0.011)], true)); skin.push(loft([sc(z - 0.165, 0.055, 0.03), sc(z - 0.165, 0.002, 0.03, 0)], true));
-    const inn = sc(z + 0.085, 0.13, 0.096, 0.01); dark.push(loft([inn, inn.map((): V => [0, b0 + 0.048, z + 0.085])], true));
-    for (const q of [-0.077, 0, 0.077]) { ch.push(new THREE.TorusGeometry(0.0335, 0.0035, 8, 28).translate(q, b0 + 0.049, z + 0.092)); belt.push(new THREE.CylinderGeometry(0.032, 0.032, 0.004, 26).rotateX(Math.PI / 2 - 0.12).translate(q, b0 + 0.049, z + 0.092)); ch.push(...bolt([q - 0.012, b0 + 0.049, z + 0.0945], [0, 0, 1], 0.003), ...bolt([q + 0.012, b0 + 0.049, z + 0.0945], [0, 0, 1], 0.003)); } ch.push(new THREE.CylinderGeometry(0.003, 0.003, 0.23, 8).rotateZ(Math.PI / 2).translate(0, b0 + 0.049, z + 0.0965));
-    return [{ part: 'hood', geo: done(skin, 0.7), mat: 'skin' }, { part: 'hood', geo: done(dark), mat: 'dark' }, { part: 'hood', geo: done(ch, 0.6), mat: 'chrome' }, { part: 'hood', geo: done(belt, 0.8), mat: 'belt' }, { part: 'hood', geo: done(steel, 0.6), mat: 'steel' }, { part: 'hood', geo: done(net), mat: 'mesh' }];
-  }
-  return [{ part: 'hood', geo: done(skin, 0.75), mat: 'skin' }, ...(dark.length ? [{ part: 'hood', geo: done(dark), mat: 'dark' as Skin }] : []), { part: 'hood', geo: done(net), mat: 'mesh' }, ...(steel.length ? [{ part: 'hood', geo: done(steel), mat: 'steel' as Skin }] : [])];
-}
-
 /** Контур бампера сверху: от середины до арки колеса, ровными шагами; вторая сторона — точное зеркало */
 export function outline(F: Field, s: 1 | -1, at: [number, number], end: number): [number, number][] {
   const ys = span(at[0], at[1], 4), top = (ax: 0 | 1 | 2, dir: 1 | -1, a: (y: number) => [number, number]) => { let v: number | null = null; for (const y of ys) { const h = F.hit(ax, dir, ...a(y)); if (h !== null && (v === null || h * dir > v * dir)) v = h; } return v; };
@@ -239,39 +123,3 @@ export const sweep = (s: 1 | -1, q: P2[], sec: (x: number, u: number) => P2[], f
   const row = (i: number, m: number) => sec(q[i][0], i / (n - 1)).map(([o, y]): V => [m * Math.max(0, q[i][0] + nor[i][0] * o), y, s * (q[i][1] + nor[i][1] * o)]), use = q.map((_, i) => i).filter((i) => i / (n - 1) >= from && i / (n - 1) <= to);
   return from >= 0 ? [1, -1].map((m) => loft(use.map((i) => row(i, m)), true, true)) : [loft([...use.slice(1).reverse().map((i) => row(i, -1)), ...use.map((i) => row(i, 1))], true, true)];
 };
-
-export const floatWing = (b: Body) => wing(b, 'float');
-
-/** Где стоят трубы: для пламени и для выхлопа */
-export const tipsOf = (id: string, kind: string): V[] => { const [x, y, z] = DIM[id].pipe; return kind === 'side' ? [[0.95, 0.2, -0.78], [-0.95, 0.2, -0.78]] : kind === 'center' ? [[0.075, y, z - 0.05], [-0.075, y, z - 0.05]] : id === 'car2' && !kind ? [[x, y, z]] : [[x, y, z - (kind ? 0.04 : 0)], [-x, y, z - (kind ? 0.04 : 0)]]; };
-export function pipe(b: Body, kind: string): Piece[] {
-  const d = DIM[b.id], [px, y, z] = d.pipe, body: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [], steel: THREE.BufferGeometry[] = [], net: THREE.BufferGeometry[] = [], mat: Skin = kind === 'black' ? 'carbon' : kind === 'titan' ? 'titan' : 'chrome';
-  const lathe = (p: [number, number][], n = 40) => new THREE.LatheGeometry(p.map(([a, c]) => new THREE.Vector2(a, c)), n).rotateX(Math.PI / 2);
-  /** Насадка вдоль +z от среза: наружная гильза с завальцованным краем, внутри дырчатая труба, сзади шов, хомут и подводящая труба */
-  const parts = (r: number, l: number, feed: number) => {
-    const e = Math.min(0.009, r * 0.13), ri = r * 0.74;
-    const rim: [number, number][] = span(0, Math.PI, 9).map((a) => [r - e / 2 + (Math.cos(a) * e) / 2, e / 2 - (Math.sin(a) * e) / 2]);
-    return { sleeve: lathe([[r * 0.62, l], [r * 0.7, l * 0.93], [r * 0.9, l * 0.82], [r, l * 0.72], [r, e], ...(kind === 'black' ? [] : rim.slice(1))]), rim: lathe([[r + 0.0012, 0.013], ...rim.map(([a, c]): [number, number] => [a + (a > r - e / 2 ? 0.0012 : 0), c - 0.001]), [r - e, 0.02], [ri + 0.004, 0.03], [ri, 0.034], [ri - 0.003, 0.03]]), core: lathe([[ri - 0.003, 0.03], [ri - 0.003, l * 0.85]], 32), end: new THREE.CircleGeometry(ri, 28).rotateY(Math.PI).translate(0, 0, l * 0.8),
-      weld: [new THREE.TorusGeometry(r * 0.63, 0.0035, 8, 32).translate(0, 0, l), lathe([[r * 0.56, l - 0.004], [r * 0.56, l + feed]], 24), lathe([[r * 0.6, l + 0.03], [r * 0.64, l + 0.032], [r * 0.64, l + 0.052], [r * 0.6, l + 0.054]], 28), ...bolt([0, r * 0.64 + 0.004, l + 0.042], [0, 1, 0], 0.006)] };
-  };
-  const tip = (x: number, yy: number, zz: number, r: number, l = 0.2) => { const p = parts(r, l, 0.16), mv = (g: THREE.BufferGeometry) => g.translate(x, yy, zz); body.push(mv(p.sleeve)); steel.push(mv(p.rim), ...p.weld.map(mv)); net.push(mv(p.core)); dark.push(mv(p.end)); };
-  if (kind === 'side') {
-    const F = new Field(b.parts, (p, m) => (p === 'body' || p.startsWith('door')) && m !== 'glass' && m !== 'interior'), z0 = b.hubs[0].z - b.hubs[0].R - 0.06, z1 = b.hubs[1].z + b.hubs[1].R + 0.1, yy = Math.max(0.105, d.sill - 0.02);
-    for (const s of [-1, 1] as const) {
-      const xs = [0.2, 0.4, 0.6, 0.8].map((q) => Math.abs(F.hit(0, s, d.sill + 0.07, z0 + (z1 - z0) * q) ?? 0.8)), x = Math.max(...xs) + 0.045, c = new THREE.CatmullRomCurve3([[x - 0.16, yy + 0.05, z0], [x - 0.04, yy + 0.012, z0 - 0.09], [x, yy, z0 - 0.2], [x, yy, z1 + 0.22], [x + 0.012, yy, z1 + 0.09], [x + 0.055, yy, z1]].map(([a, q, e]) => new THREE.Vector3(a * s, q, e)));
-      body.push(new THREE.TubeGeometry(c, 64, 0.042, 24)); const t = c.getTangent(1), e = c.getPoint(1), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), t.clone().negate()), p = parts(0.056, 0.09, 0.0), mv = (g: THREE.BufferGeometry) => g.applyQuaternion(q).translate(e.x + t.x * 0.05, e.y + t.y * 0.05, e.z + t.z * 0.05);
-      body.push(mv(p.sleeve)); steel.push(mv(p.rim), mv(p.weld[0])); net.push(mv(p.core)); dark.push(mv(p.end));
-      // теплозащитный экран с прорезями и хомутами
-      const za = z0 - 0.26, zz = z1 + 0.3, R = 0.052, arc = span(-0.75, 1.45, 15), pt = (a: number, o: number, k: number): V => [s * (x + Math.cos(a) * o), yy + Math.sin(a) * o, k];
-      steel.push(loft([...[[za, R - 0.006], [za - 0.006, R], [zz + 0.006, R], [zz, R - 0.006]].map(([k, o]) => arc.map((a) => pt(a, o, k)))], false, false, [s, 0, 0])); for (const a of [arc[0], arc[14]]) steel.push(loft([[za, zz].map((k) => pt(a, R, k)), [za, zz].map((k) => pt(a, R - 0.008, k))], false, false, [0, a > 0 ? 1 : -1, 0]));
-      const ns = Math.round((za - zz - 0.1) / 0.062); for (let i = 0; i <= ns; i++) for (const a of [-0.12, 0.52]) { const k = za - 0.05 - (i / ns) * (za - zz - 0.1), row = (o: number, w: number, l: number) => Array.from({ length: 16 }, (_, j): V => { const v = (j / 16) * Math.PI * 2, u = Math.cos(v), n = Math.sin(v); return pt(a + (Math.sign(n) * Math.abs(n) ** 0.7 * w) / R, R + o, k + Math.sign(u) * Math.abs(u) ** 0.7 * l); }); dark.push(loft([row(0.0008, 0.0065, 0.021), row(0.0009, 0.0001, 0.0001)], true, false, [s, 0, 0])); }
-      for (const k of [za - 0.022, (za + zz) / 2, zz + 0.022]) { body.push(lathe([[R + 0.0005, -0.007], [R + 0.004, -0.006], [R + 0.004, 0.006], [R + 0.0005, 0.007]], 32).translate(s * x, yy, k)); const a = 0.2; steel.push(...bolt(pt(a, R + 0.004, k), [s * Math.cos(a), Math.sin(a), 0], 0.0055)); }
-    }
-    return [{ part: 'body', geo: done(body, 0.8), mat: 'chrome' }, { part: 'body', geo: done(steel, 0.7), mat: 'steel' }, { part: 'body', geo: done(net, 0.8), mat: 'mesh' }, { part: 'body', geo: done(dark, 0.8), mat: 'dark' }];
-  }
-  if (kind === 'center') for (const s of [-1, 1]) tip(s * 0.075, y, z - 0.05, 0.062);
-  else for (const s of [-1, 1]) if (kind === 'twin' || kind === 'black') { tip(s * (px - 0.052), y, z - 0.03, 0.047); tip(s * (px + 0.052), y, z - 0.045, 0.047); } else tip(s * px, y, z - 0.04, kind === 'titan' ? 0.07 : 0.076);
-  const g = done(body, 0.7);
-  if (mat === 'titan') { const p = g.attributes.position, c: number[] = [], k = [[0, 0.16, 0.24, 0.5], [0.035, 0.36, 0.22, 0.42], [0.07, 0.6, 0.38, 0.18], [0.12, 0.5, 0.47, 0.42]]; for (let i = 0; i < p.count; i++) { const q = Math.max(0, p.getZ(i) - (z - 0.04)); let a = 0; while (a < 2 && q > k[a + 1][0]) a++; const f = Math.min(1, (q - k[a][0]) / (k[a + 1][0] - k[a][0])); c.push(...[1, 2, 3].map((n) => k[a][n] + (k[a + 1][n] - k[a][n]) * f)); } g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); }
-  return [{ part: 'bumper_rear', geo: g, mat }, { part: 'bumper_rear', geo: done(steel, 0.7), mat: 'steel' }, { part: 'bumper_rear', geo: done(net, 0.8), mat: 'mesh' }, { part: 'bumper_rear', geo: done(dark), mat: 'dark' }];
-}
