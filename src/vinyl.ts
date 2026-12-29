@@ -6,8 +6,8 @@ type C = CanvasRenderingContext2D;
 /** Середина двери (z), низ и верх бортов по машинам */
 const SPOT: Record<string, { door: number; lo: number; hi: number }> = { car1: { door: 0.15, lo: 0.3, hi: 0.86 }, car2: { door: 0.2, lo: 0.3, hi: 0.84 }, car3: { door: 0.08, lo: 0.24, hi: 0.76 }, car4: { door: 0.36, lo: 0.3, hi: 0.9 }, car5: { door: 0.28, lo: 0.26, hi: 0.8 } };
 const mix = (a: string, b: string, k: number) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
-/** k — во сколько раз картинка чётче обычной: на сильной графике края букв и полос видны вблизи */
-export function vinyl(def: CarDef, kind: string, color: string, digits: string, k = 1): THREE.CanvasTexture {
+/** k — во сколько раз картинка чётче обычной: на сильной графике края букв и полос видны вблизи. bare — на капоте прорези или горб, номер на него не клеим */
+export function vinyl(def: CarDef, kind: string, color: string, digits: string, k = 1, bare = false): THREE.CanvasTexture {
   const c = document.createElement('canvas'); c.width = W * k; c.height = H * k; const g = c.getContext('2d')!, half = def.half[1], px = W / (2 * half), py = SIDE / 1.5, s = SPOT[def.id];
   g.scale(k, k); g.lineJoin = 'round'; const light = mix(color, '#ffffff', 0.45), dark = mix(color, '#000000', 0.55);
   /** Рисует оба борта: z от носа (0) к корме, y вверх, в метрах. flip — отразить надпись на правом борту */
@@ -35,7 +35,7 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string, 
     const y = 0.722, h = 0.122, w = 0.285, pill = (g: C, d: number) => { g.beginPath(); g.roundRect(dz - w - d, y - h - d, (w + d) * 2, (h + d) * 2, h + d); g.fill(); }; // табличка целиком над молдингом
     top((g) => { g.fillRect(0, -0.24, L, 0.48); });
     sides((g, flip) => { g.fillRect(0, y - 0.075, L, 0.15); g.fillStyle = ink; pill(g, 0); g.fillStyle = color; pill(g, -0.013); g.fillStyle = ink; text(g, digits, dz, y, digits.length > 3 ? 0.13 : 0.172, flip); });
-    top((g) => { g.fillStyle = ink; const z = L * 0.17; g.beginPath(); g.ellipse(z, 0, 0.27, 0.27, 0, 0, 7); g.fill(); g.fillStyle = color; g.beginPath(); g.ellipse(z, 0, 0.25, 0.25, 0, 0, 7); g.fill(); g.fillStyle = ink; g.save(); g.translate(z, 0); g.rotate(Math.PI / 2); g.scale(-1, -1); text(g, digits, 0, 0, digits.length > 2 ? 0.2 : 0.27, true); g.restore(); });
+    if (!bare) top((g) => { g.fillStyle = ink; const z = L * 0.17; g.beginPath(); g.ellipse(z, 0, 0.27, 0.27, 0, 0, 7); g.fill(); g.fillStyle = color; g.beginPath(); g.ellipse(z, 0, 0.25, 0.25, 0, 0, 7); g.fill(); g.fillStyle = ink; g.save(); g.translate(z, 0); g.rotate(Math.PI / 2); g.scale(-1, -1); text(g, digits, 0, 0, digits.length > 2 ? 0.2 : 0.27, true); g.restore(); });
   }
   if (kind === 'checker') {
     const n = 0.082, y0 = 0.605; // лента над молдингом и такая же через крышу
@@ -129,7 +129,7 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string, 
   if (kind === 'lm') { // суточная гонка: волна трёх тонов, номера на двери и капоте
     const wave = (g: C, col: string, a: number, b: number) => { const f = (d: number, back: boolean) => (back ? g.bezierCurveTo(2.9, 0.1 + d, 2.1, 0.62 + d, -0.1, 0.66 + d) : g.bezierCurveTo(2.1, 0.62 + d, 2.9, 0.1 + d, 4.5, 0.74 + d)); g.fillStyle = col; g.beginPath(); g.moveTo(-0.1, 0.66 + a); f(a, false); g.lineTo(4.5, 0.74 + b); f(b, true); g.fill(); };
     sides((g, flip) => { wave(g, color, -1.6, -0.075); wave(g, light, -0.05, 0.0); wave(g, dark, 0.025, 0.05); const z = 1.95, y = 0.585, r = 0.155; g.fillStyle = '#101114'; g.fillRect(z - r * 1.35, y - r, r * 2.7, r * 2); g.fillStyle = '#f4f4f4'; text(g, digits, z, y, digits.length > 2 ? 0.17 : 0.21, flip); });
-    top((g) => { const strip = (a: number, b: number, col: string) => { g.fillStyle = col; g.fillRect(0, a, L, b - a); }; for (const q of [-1, 1]) { const S = (a: number, b: number, col: string) => (q > 0 ? strip(a, b, col) : strip(-b, -a, col)); S(0.3, 0.52, color); S(0.545, 0.595, light); S(0.62, 0.645, dark); } g.fillStyle = '#101114'; g.fillRect(0.62, -0.26, 0.4, 0.52); g.fillStyle = '#f4f4f4'; topNum(g, 0.82, digits.length > 2 ? 0.21 : 0.28); });
+    top((g) => { const strip = (a: number, b: number, col: string) => { g.fillStyle = col; g.fillRect(0, a, L, b - a); }; for (const q of [-1, 1]) { const S = (a: number, b: number, col: string) => (q > 0 ? strip(a, b, col) : strip(-b, -a, col)); S(0.3, 0.52, color); S(0.545, 0.595, light); S(0.62, 0.645, dark); } if (bare) return; g.fillStyle = '#101114'; g.fillRect(0.62, -0.26, 0.4, 0.52); g.fillStyle = '#f4f4f4'; topNum(g, 0.82, digits.length > 2 ? 0.21 : 0.28); });
   }
   const t = new THREE.CanvasTexture(c); t.userData.cut = [cut, kind === 'drift' ? 0.95 : 9, s.hi + 0.04]; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
