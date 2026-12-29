@@ -78,14 +78,17 @@ export function bush(seed: number, cell: Leaf, w: number, h: number, n = 16) {
 }
 
 /** Листва: нормали карточек с обеих сторон одинаковые (иначе половина чёрная). rows — рядов клеток в картинке: у верхнего края клетки срезаем то, что просочилось от соседней */
-export function foliage(p: THREE.MeshLambertMaterialParameters, code: string, uv = '', rows = 0) {
+export function foliage(p: THREE.MeshLambertMaterialParameters, code: string, uv = '', rows = 0, far = '') {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, alphaTest: 0.4, vertexColors: true, ...p });
   m.onBeforeCompile = (s) => {
     s.uniforms.uT = wind; s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\nfloat ph = instanceMatrix[3].x*.31 + instanceMatrix[3].z*.27;\n${uv}\n${code}`);
-    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\n${rows ? `float top = (1. - fract(vMapUv.y * ${rows}.)) / ${rows}.; diffuseColor.a *= smoothstep(.0, 1., top / (max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * 4. + 1e-5));` : ''}`).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>\n${rows ? `float top = (1. - fract(vMapUv.y * ${rows}.)) / ${rows}.; diffuseColor.a *= smoothstep(.0, 1., top / (max(length(dFdx(vMapUv)), length(dFdy(vMapUv))) * 4. + 1e-5));` : ''}${far}`).replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
-  m.customProgramCacheKey = () => 'leaf' + rows + uv + code; return m;
+  m.customProgramCacheKey = () => 'leaf' + rows + uv + code + far; return m;
 }
+/** Пучок травы: издалека травинки на картинке слипаются в сплошную полоску у корней, поэтому вдали их рисует формула */
+export const turf = (code: string, color = new THREE.Color(1, 1, 1)) => foliage({ map: photo('tuft', '#808080'), alphaTest: 0.35, color }, code, '', 0, `float px = max(length(dFdx(vMapUv)), length(dFdy(vMapUv))), bx = vMapUv.x * 5.3 + sin(vMapUv.x * 17.) * .3 + vMapUv.y * .5, bh = .3 + .5 * fract(sin(floor(bx) * 12.9898 + 4.) * 43758.5453);
+    diffuseColor.a = mix(diffuseColor.a, step(abs(fract(bx) - .5) * 2., 1. - vMapUv.y / bh), smoothstep(.04, .07, px));`);
 const rustle = 'float w1 = uT*1.2 + ph; transformed.xz += vec2(sin(w1), cos(w1*.8))*.012*position.y + vec2(sin(uT*3.7 + position.x*5. + position.y*3.), cos(uT*4.1 + position.z*5.))*.014*min(position.y, 1.);';
 
 let mats: { leaf: THREE.Material; bark: THREE.Material; birch: THREE.Material; far: THREE.Material; firs: THREE.Material } | undefined;

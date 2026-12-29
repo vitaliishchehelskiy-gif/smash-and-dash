@@ -9,7 +9,7 @@ import type { Road } from './road.ts';
 import { PALE, asphaltN, asphaltR, extend, grassMap, grimy, roadTexture, LAWN, TURF, turfTex, type Patch, type Slot } from './surface.ts';
 import { later } from './tier.ts';
 import { photo } from './tex.ts';
-import { bush, foliage, spruce, woods } from './trees.ts';
+import { bush, spruce, turf, woods } from './trees.ts';
 
 // Карта «Серпантин»: дорога вырублена в склоне. Слева скала, справа обрыв к озеру.
 const CH = 40, ROWS = 14, WATER = -44; // длина куска, рядов вершин, уровень озера
@@ -90,7 +90,7 @@ export class Mountain {
     const add = (kind: string, g: THREE.BufferGeometry, m: THREE.Material, count: number, shadow = true, tint = false) => { const im = new THREE.InstancedMesh(g, m, count); im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = true; if (tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); group.add(im); this.inst.push({ kind, mesh: im }); };
     const W = woods(), fir = spruce(7), stones = extend(new THREE.MeshLambertMaterial({ vertexColors: true }), 'stones', [...STONE, PEBBLE], { tRock }, [...STONE1, PEBBLE]);
     add('pine', fir.trunk, W.bark, 260); add('pine', fir.crown, W.leaf, 260, true, true); add('fir', cross(5, 10, 2, 0.5, 0.75), W.firs, 1500, false, true); add('leafy', cross(8.4, 8.4, 2, 0, 0.25, 0.5, 1), W.far, 300, false, true);
-    add('tuft', tufts(9), foliage({ map: photo('tuft', '#808080'), alphaTest: 0.35 }, 'transformed.xz += vec2(sin(uT*1.7 + ph + position.x*.5), cos(uT*1.3 + ph + position.z*.6))*.07*position.y;', '', 1), 400, false, true);
+    add('tuft', tufts(9), turf('transformed.xz += vec2(sin(uT*1.7 + ph + position.x*.5), cos(uT*1.3 + ph + position.z*.6))*.07*position.y;', new THREE.Color(1.6, 1.3, 0.8)), 400, false, true);
     add('bush', bush(4, 1, 1.35, 1.5), W.leaf, 120, true, true);
     // Отбойник и стенка тянутся от отметки до отметки, поэтому в дуге без щелей
     add('rail', railGeo().rotateY(Math.PI).translate(0, 0, 2).scale(1, 1, 0.25), vc, n * 10); add('wall', parapet(), vc, n * 10);

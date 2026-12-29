@@ -6,8 +6,7 @@ import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
 import { PALE, asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, LAWN, TURF, turfTex, type Slot } from './surface.ts';
 import { later } from './tier.ts';
-import { photo } from './tex.ts';
-import { broadleaf, bush, foliage, spruce, woods, type Tree } from './trees.ts';
+import { broadleaf, bush, foliage, spruce, turf, woods, type Tree } from './trees.ts';
 
 // Карта «За городом»: ровная трасса в отбойниках, вокруг поля, лес, деревни и холмы.
 const CH = 40, ROWS = 11, FAR = 95; // длина куска, рядов вершин, где кончается ближнее поле (поле вдоль дороги — 80 м)
@@ -133,7 +132,7 @@ export class Country {
     add('pine', fir.trunk, W.bark, 200); add('pine', fir.crown, W.leaf, 200, true, true); add('far0', cross(8.4, 8.4, 2, 0, 0.25, 0.5, 1), W.far, 900, false, true); add('far1', cross(5, 10, 2, 0.5, 0.75), W.firs, 900, false, true);
     const bend = 'transformed.xz += vec2(sin(uT*1.7 + ph + position.x*.5), cos(uT*1.3 + ph + position.z*.6))*.07*position.y;';
     add('wheat', crop(1.05, 5), card(wheatT(), bend, true), 100, false); add('corn', crop(2.1, 3), card(cornT(), bend + '\n', true), 100, true); add('sun', crop(1.6, 3), card(sunT(), bend + '\n\n', true), 100, true);
-    add('tuft', tufts(9), foliage({ map: photo('tuft', '#808080'), alphaTest: 0.35 }, bend, '', 1), 500, false, true);
+    add('tuft', tufts(9), turf(bend), 500, false, true);
     add('bush', bush(4, 1, 1.35, 1.5), W.leaf, 90, true, true);
     add('rail', railGeo(), vc, n * 20); add('house0', house(0xe6dfcf, 0x9a4a34, false), homes, 26, true, true); add('house1', house(0x8c6342, 0x4d565c, true), homes, 26, true, true); add('barn', barn(), vc, 8);
     add('silo', join([cyl(2, 2, 10, 0, 4.5, 0, 0xb9bec2, 20), paintGeo(new THREE.SphereGeometry(2, 20, 8, 0, 7, 0, Math.PI / 2).translate(0, 9.5, 0), 0x8f969b), ...[1, 3, 5, 7, 9].map((y) => cyl(2.05, 2.05, 0.1, 0, y, 0, 0x90979c, 20))]), vc, 10);
