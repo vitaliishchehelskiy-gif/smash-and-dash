@@ -152,7 +152,7 @@ export function paintMat(name: string) {
         vec4 vd = an.x > .66 ? vs : vt; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
       }
       diffuseColor.rgb = bc * mix(.55, 1.12, nv); float dust = smoothstep(.5, .12, vW.y) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .068, .06), dust);`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatF90 = .5; // под острым углом лак не должен выбеливать цвет\n')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoatF90 = .5; // под острым углом лак не должен выбеливать цвет\n#endif\n')
       .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(2.6)); outgoingLight = mix(outgoingLight, totalDiffuse, dust * .8);\n#include <opaque_fragment>');
   };
   p.customProgramCacheKey = () => 'paint'; return p;
