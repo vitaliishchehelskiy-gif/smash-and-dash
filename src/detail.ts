@@ -123,6 +123,7 @@ export interface PaintFx { uFin: { value: number }; uVin: { value: THREE.Texture
 export const PAINTS: Record<string, { n: number; rough: number; coat: number; cr: number; metal: number; env: number }> = {
   '': { n: 0, rough: 0.6, coat: 1, cr: 0.05, metal: -1, env: 0.72 }, metal: { n: 1, rough: 0.34, coat: 1, cr: 0.04, metal: 0.75, env: 1.1 }, pearl: { n: 2, rough: 0.4, coat: 1, cr: 0.03, metal: 0.45, env: 1 },
   satin: { n: 3, rough: 0.42, coat: 0.35, cr: 0.45, metal: 0.35, env: 0.9 }, matte: { n: 6, rough: 0.92, coat: 0, cr: 1, metal: 0, env: 0.7 }, chameleon: { n: 4, rough: 0.3, coat: 1, cr: 0.03, metal: 0.8, env: 1.2 }, chrome: { n: 5, rough: 0.07, coat: 0, cr: 0, metal: 1, env: 1.25 },
+  candy: { n: 7, rough: 0.26, coat: 1, cr: 0.02, metal: 0.6, env: 1.15 }, raw: { n: 8, rough: 0.4, coat: 0.25, cr: 0.3, metal: 0.95, env: 1.05 },
 };
 const CP = (s: { vertexShader: string; fragmentShader: string }) => { s.vertexShader = 'attribute vec3 cp; attribute vec3 cn; varying vec3 vCP; varying vec3 vCN;\n' + after(s.vertexShader, 'begin_vertex', 'vCP = cp; vCN = cn;'); s.fragmentShader = 'varying vec3 vCP; varying vec3 vCN;\n' + s.fragmentShader; };
 /** Краска: темнеет к краям, лак с отражением, лёгкая дорожная пыль понизу, наклейки под лаком. Блик ограничен, иначе он засвечивает кадр */
@@ -133,8 +134,12 @@ export function paintMat(name: string) {
     Object.assign(s.uniforms, u); VW(s); CP(s);
     s.fragmentShader = 'uniform float uFin, uOn, uHalf; uniform sampler2D uVin;\nfloat h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n' + after(s.fragmentShader, 'normal_fragment_maps', `float nv = saturate(abs(dot(normal, normalize(vViewPosition)))); vec3 bc = diffuseColor.rgb;
       if (uFin > .5 && uFin < 2.5) { vec3 q = vCP * 420.; float fd = 1. - smoothstep(.25, 1.1, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z)))); float fl = h31(floor(q)); bc *= mix(1.35, .75 + fl * 1.5, fd); if (uFin > 1.5) bc += (vec3(.5, .55, .62) * .22 + .5 * bc) * pow(1. - nv, 1.6) + vec3(.02, .03, .06) * fd * fl; }
+      if (uFin > 6.5) { vec3 q = vCP * 360.; float fd = 1. - smoothstep(.25, 1.1, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z))));
+        if (uFin < 7.5) { float fl = h31(floor(q)); vec3 deep = bc * bc * .55 + bc * .12; bc = mix(deep, bc * 1.7 + bc * bc * .8, pow(nv, 1.7)); bc *= 1. + fd * (fl * fl * 1.5 - .5); } // прозрачный цвет поверх серебра: в лоб светится, к краям густой
+        else { vec3 c0 = vec3(floor(vCP.x * 260.) * step(.6, abs(vCN.y)), floor(vCP.y * 260.) * (1. - step(.6, abs(vCN.y))), floor(vCP.z * 5.)); float br = 1. - smoothstep(.3, 1.2, max(fwidth(vCP.x), fwidth(vCP.y)) * 260.), st = h31(c0) - .5, bl = sin(vCP.z * 3.1 + sin(vCP.y * 5.) * 1.3) * sin(vCP.x * 4.3 + vCP.z * 1.7); vec3 tint = bc / max(max(bc.r, max(bc.g, bc.b)), .02); bc = vec3(.33, .34, .355) * mix(vec3(1.), tint, .1) * (1. + st * .3 * br + bl * .07); roughnessFactor = clamp(roughnessFactor + st * .16 * br, .1, 1.); } // шлифованная сталь: штрихи вдоль кузова
+      }
       if (uFin > 3.5 && uFin < 4.5) { float hq = nv * .5 + vCN.y * .1 + dot(bc, vec3(1.7, .4, 2.6)); bc = pow(.5 + .5 * cos(6.2832 * (hq + vec3(0., .36, .7))), vec3(1.6)) * .34 + .01; }
-      if (uFin > 5.5) bc = bc * 1.05 + .026 + .04 * pow(1. - nv, 2.);
+      if (uFin > 5.5 && uFin < 6.5) bc = bc * 1.05 + .026 + .04 * pow(1. - nv, 2.);
       if (uFin > 4.5 && uFin < 5.5) { float ry = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix).y; float lb = dot(bc, vec3(.33)); bc = mix(vec3(.72), bc / max(max(bc.r, max(bc.g, bc.b)), .02) * .8, clamp((max(bc.r, max(bc.g, bc.b)) - min(bc.r, min(bc.g, bc.b))) * 6., 0., .92)) * mix(.45, 1., smoothstep(.0, .1, lb)); bc *= ry < .02 ? mix(.16, .75, smoothstep(.0, .9, .02 - ry)) : mix(.3, 1.35, smoothstep(.02, .3, ry)); // тёмная линия горизонта, как в настоящем хроме
         #ifndef USE_ENVMAP
         metalnessFactor = .35;
@@ -142,8 +147,9 @@ export function paintMat(name: string) {
       }
       if (uOn > .5) { // борта и верх берутся из разных полос картинки
         float vz = clamp((uHalf - vCP.z) / (2. * uHalf), .001, .999); vec3 an = abs(normalize(vCN));
-        vec4 vs = texture2D(uVin, vec2(vz, 1. - (340. * (1. - clamp(vCP.y / 1.5, .005, .995)) + (vCP.x < 0. ? 340. : 0.)) / 1024.)), vt = texture2D(uVin, vec2(vz, 1. - (680. + 344. * (.5 + clamp(vCP.x / 2.1, -.495, .495))) / 1024.));
-        vec4 vd = an.x > .66 ? vs : vt; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin < 5.5) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
+        float tz = vz, dn = (1. - vCP.y) / (2. * uHalf); if (uOn > 1.5 && an.z > .7) tz = clamp(vCN.z > 0. ? abs(vz - dn) : 1. - abs(1. - vz - dn), .001, .999); // узор на бамперах идёт дальше, а не вытягивается
+        vec4 vs = texture2D(uVin, vec2(vz, 1. - (340. * (1. - clamp(vCP.y / 1.5, .005, .995)) + (vCP.x < 0. ? 340. : 0.)) / 1024.)), vt = texture2D(uVin, vec2(tz, 1. - (680. + 344. * (.5 + clamp(vCP.x / 2.1, -.495, .495))) / 1024.));
+        vec4 vd = an.x > .66 ? vs : vt; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);
       }
       diffuseColor.rgb = bc * mix(.55, 1.12, nv); float dust = smoothstep(.5, .12, vW.y) * .4; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.075, .068, .06), dust);`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoatF90 = .5; // под острым углом лак не должен выбеливать цвет\n')
