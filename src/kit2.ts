@@ -63,7 +63,8 @@ export function kit2(b: Body, spoiler: boolean): Piece[] {
   const zr = (x: number) => -rq[Math.max(1, rq.findIndex((p) => p[0] >= Math.abs(x)))][1];
   for (const x of [-0.52, -0.26, 0, 0.26, 0.52]) { const z = zr(x); back.push(panel(x, 0.022, [[z + 0.1, 0.432], [z - 0.006, 0.432], [z - 0.014, 0.4], [z - 0.006, 0.24], [z + 0.008, 0.18], [z + 0.2, 0.18], [z + 0.2, 0.22]], 0.012)); }
   back.push(...sweep(-1, rq, () => [[-0.14, 0.2], [0.012, 0.194], [0.016, 0.188], [0.012, 0.178], [-0.14, 0.176]], cut));
-  back.push(loft([[-0.58, 0.31], [0.58, 0.31]].map(([x, y]) => { const z = zr(x); return [[x, y, z + 0.1], [x, y, z + 0.012], [x, y - 0.014, z + 0.014], [x, y - 0.014, z + 0.1]] as V[]; }), true, true));
+  const gap = !!b.pipe && b.pipe !== 'flank'; // под купленную трубу полка между рёбрами прерывается
+  for (const [l, r] of gap ? [[-0.58, 0.26], [0.52, 0.58]] : [[-0.58, 0.58]]) back.push(loft([[l, 0.31], [r, 0.31]].map(([x, y]) => { const z = zr(x); return [[x, y, z + 0.1], [x, y, z + 0.012], [x, y - 0.014, z + 0.014], [x, y - 0.014, z + 0.1]] as V[]; }), true, true));
   add('bumper_rear', 'skin', back);
   /* ---------- жалюзи заднего стекла ---------- */
   const win = (t: number): { y: number; z: number; w: number } => ({ z: -1.475 + 0.43 * t, y: 0.985 + 0.355 * t, w: 0.615 - 0.095 * t }), blinds: THREE.BufferGeometry[] = [];

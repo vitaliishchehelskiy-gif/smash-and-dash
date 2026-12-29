@@ -92,7 +92,7 @@ export const DIM: Record<string, Dim> = {
   car4: { deck: [-2.02, -2.4, 0.56], front: { y: 0.17, top: 0.23, at: [0.215, 0.27] }, rear: { y: 0.225, top: 0.27, at: [0.255, 0.285] }, sill: 0.2, pipe: [0.64, 0.33, -2.4], hood: [0.62, 2.1, 1.05] },
   car5: { deck: [-1.55, -2.12, 0.74], front: { y: 0.14, top: 0.2, at: [0.185, 0.22] }, rear: { y: 0.205, top: 0.25, at: [0.235, 0.275] }, sill: 0.2, pipe: [0.68, 0.33, -2.17], hood: [0.56, 1.95, 1.0] },
 };
-export interface Body { id: string; /** купленный обвес */ kit?: string; parts: Map<string, THREE.Object3D>; hubs: { x: number; y: number; z: number; R: number }[] }
+export interface Body { id: string; /** купленный обвес */ kit?: string; /** купленный выхлоп */ pipe?: string; parts: Map<string, THREE.Object3D>; hubs: { x: number; y: number; z: number; R: number }[] }
 
 /** Контур бампера сверху: от середины до арки колеса, ровными шагами; вторая сторона — точное зеркало */
 export function outline(F: Field, s: 1 | -1, at: [number, number], end: number): [number, number][] {
