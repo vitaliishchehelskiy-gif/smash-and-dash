@@ -2,8 +2,8 @@
 import { FINISH, RIMS, type CarDef } from './config.ts';
 export type Cat = 'paint' | 'vinyl' | 'rim' | 'tint' | 'lamp' | 'neon' | 'stance' | 'cal' | 'wing' | 'hood' | 'kit' | 'pipe' | 'flame' | 'smoke' | 'plate';
 type L = { ru: string; en: string };
-export interface Item { id: string; name: L; price: number; /** образец цвета вместо названия */ css?: string; /** цвет для игры, 'x' — радуга */ hex?: string; /** только для этой машины */ only?: string; /** порядок отделки, если первой идёт не «в цвет кузова» */ skins?: number[] }
-export interface CatDef { id: Cat; name: L; items: Item[]; /** ряд цветов под списком */ colors?: string[]; view: 'side' | 'front' | 'rear' | 'whole' | 'wheel' }
+export interface Item { id: string; name: L; price: number; /** образец цвета вместо названия */ css?: string; /** цвет для игры, 'x' — радуга */ hex?: string; /** только для этой машины */ only?: string; /** откуда смотреть, если не как у раздела */ view?: CatDef['view']; /** порядок отделки, если первой идёт не «в цвет кузова» */ skins?: number[] }
+export interface CatDef { id: Cat; name: L; items: Item[]; /** ряд цветов под списком */ colors?: string[]; view: 'side' | 'front' | 'rear' | 'whole' | 'wheel' | 'sill' }
 const L = (ru: string, en: string): L => ({ ru, en });
 const it = (id: string, ru: string, en: string, price: number, more: Partial<Item> = {}): Item => ({ id, name: L(ru, en), price, ...more });
 const RAINBOW = 'linear-gradient(90deg,#ff3a3a,#ffc61a,#3fce6b,#2aa8ff,#a04bff)';
@@ -46,12 +46,12 @@ export const CATS: CatDef[] = [
     ...own('car1', it('black', 'Чёрный мат', 'Blackout', 1500, { skins: [1, 0, 2] }), it('twin', 'Две ноздри', 'Nostrils', 2000), it('six', 'Шестёрка', 'Six pack', 2800), it('shaker', 'Шейкер', 'Shaker', 5000), it('blower', 'Компрессор', 'Blower', 9000)),
     ...own('car2', it('carbon', 'Лёгкий', 'Lightweight', 2500, { skins: [2, 0, 1] }), it('bulge', 'Горб', 'Power bulge', 2000), it('louvre', 'Жалюзи', 'Louvres', 3000), it('grille', 'Радиатор', 'Radiator', 4200)),
     ...own('car3', it('scoop', 'Ноздря', 'Scoop', 1800), it('cowl', 'Обратный ковш', 'Cowl', 2400), it('vents', 'Жабры', 'Vents', 2800), it('spine', 'Карбоновая вставка', 'Carbon inlay', 3500)),
-    ...own('car4', it('dome', 'Рёбра', 'Power domes', 3000), it('slits', 'Прорези', 'Slits', 4000), it('heat', 'Тепло', 'Heat vents', 6000)),
+    ...own('car4', it('dome', 'Рёбра', 'Power domes', 3000), it('slits', 'Прорези', 'Slits', 4000), it('power', 'Купол', 'Big dome', 5000), it('heat', 'Тепло', 'Heat vents', 6000)),
     ...own('car5', it('lite', 'Облегчённый', 'Lightened', 3500, { skins: [2, 0, 1] }), it('naca', 'Воздуховоды', 'NACA ducts', 5000), it('duct', 'Сквозной канал', 'S-duct', 8000), it('race', 'Гонка', 'Race vents', 10000))] },
   { id: 'kit', name: L('Обвес', 'Body kit'), view: 'side', colors: SKIN, items: [...own('car4', it('auto', 'Автобан', 'Autobahn', 10000, { skins: [1, 0, 2] })), ...own('car2', it('drift', 'Дрифт', 'Drift', 14000, { skins: [1, 0, 2] })), ...own('car1', it('daytona', 'Дайтона', 'Daytona', 12000, { skins: [1, 0, 2] })), ...own('car3', it('ring', 'Нюрбург', 'Nurburg', 14000, { skins: [1, 0, 2] })), ...own('car5', it('lemans', 'Ле-Ман', 'Le Mans', 18000, { skins: [1, 0, 2] }))] },
   { id: 'pipe', name: L('Выхлоп', 'Exhaust'), view: 'rear', items: [
-    ...own('car1', it('slash', 'Косой срез', 'Slash cut', 1200), it('rect', 'Прямоугольный', 'Box tips', 1800), it('four', 'Четыре трубы', 'Quad pipes', 2600), it('side', 'Боковой', 'Side pipes', 6000)),
-    ...own('car2', it('pair', 'Две на одной', 'Twin pair', 1400), it('mega', 'Мегафон', 'Megaphone', 2400), it('can', 'Банка', 'Drift can', 4000), it('flank', 'Вбок', 'Side exit', 5500)),
+    ...own('car1', it('slash', 'Косой срез', 'Slash cut', 1200), it('rect', 'Прямоугольный', 'Box tips', 1800), it('four', 'Четыре трубы', 'Quad pipes', 2600), it('side', 'Боковой', 'Side pipes', 6000, { view: 'sill' })),
+    ...own('car2', it('pair', 'Две на одной', 'Twin pair', 1400), it('mega', 'Мегафон', 'Megaphone', 2400), it('can', 'Банка', 'Drift can', 4000), it('flank', 'Вбок', 'Side exit', 5500, { view: 'sill' })),
     ...own('car3', it('ovals', 'Овалы', 'Ovals', 1500), it('center', 'По центру', 'Center exit', 3000), it('trio', 'Тройной', 'Triple', 4500), it('blued', 'Синева', 'Blued steel', 6000)),
     ...own('car4', it('trap', 'Трапеции', 'Trapezoid', 2500), it('duo', 'Дуэт', 'Duet', 3500), it('coal', 'Карбон', 'Carbon tips', 5000), it('grand', 'Гранд', 'Grand', 7000)),
     ...own('car5', it('hexa', 'Соты', 'Hexagon', 3000), it('quad', 'Четыре ствола', 'Quad barrel', 5000), it('titan', 'Титан', 'Titanium', 8000), it('high', 'Верхний', 'High exit', 12000))] },

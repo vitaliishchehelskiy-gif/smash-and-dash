@@ -36,9 +36,9 @@ const PLATES: Record<string, Plate[]> = {
   'car5:quad': [{ at: [0.668, 0.313, -2.02], r: [0.122, 0.092], p: 3.2, yaw: 0.05 }], 'car5:high': [{ at: [0.668, 0.313, -2.0], r: [0.122, 0.092], p: 3.2, yaw: 0.05, net: 1 }, { at: [0, 0.588, -2.13], r: [0.158, 0.071], p: 3.4, mat: 'carbon' }],
 };
 const SIDE: V[] = [[0.95, 0.2, -0.78], [-0.95, 0.2, -0.78]];
-/** Где стоят трубы: для пламени и для выхлопа */
 /** Обвес Барона сдвигает окна труб к колёсам: насадки едут следом и чуть меньше */
-const shift = <T extends { at: V; r: [number, number] }>(l: T[] | undefined, id: string, kit = ''): T[] | undefined => (id === 'car4' && kit ? l?.map((t) => ({ ...t, at: [0.632 + (t.at[0] - 0.594) * 0.93, t.at[1] - 0.014, t.at[2]], r: [t.r[0] * 0.93, t.r[1] * 0.96] })) : l);
+const shift = <T extends { at: V; r: [number, number] }>(l: T[] | undefined, id: string, kit = ''): T[] | undefined => (id === 'car4' && kit ? l?.map((t) => ({ ...t, at: [0.632 + (t.at[0] - 0.594) * 0.93, t.at[1] - 0.014, t.at[2]], r: [t.r[0] * 0.93, t.r[1] * 0.96] })) : id === 'car1' && kit && l?.length === 1 ? l.map((t) => ({ ...t, at: [t.at[0] + 0.05, t.at[1], t.at[2]] })) : l); // у Громилы одиночная труба встаёт рядом с крайним ребром обвеса
+/** Где стоят трубы: для пламени и для выхлопа */
 export const tipsOf = (id: string, kind: string, kit = ''): V[] => { const [x, y, z] = DIM[id].pipe, l = shift(TIPS[`${id}:${kind}`], id, kit); return kind === 'side' ? SIDE : l ? l.flatMap(({ at: [a, b, c], one }): V[] => (one ? [[a, b, c]] : [[a, b, c], [-a, b, c]])) : id === 'car2' ? [[x, y, z]] : [[x, y, z], [-x, y, z]]; };
 
 export function pipe(b: Body, kind: string): Piece[] {

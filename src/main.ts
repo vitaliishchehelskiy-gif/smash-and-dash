@@ -422,7 +422,7 @@ function chase(dt: number, h: number, slip: number, sh: number, d: number) {
   const want = lerp(58, 72, portrait) + sp * 8 + nit * 11; fov += (want - fov) * Math.min(1, dt * 5); camera.fov = fov; camera.updateProjectionMatrix();
 }
 /** Откуда и куда смотрит камера в разделах тюнинга, в осях машины; третье — сдвиг цели в портрете */
-const SHOT: Record<string, [number[], number[], number]> = { wheel: [[-3.6, 0.8, 1.9], [-0.5, 0.42, 0.55], 1.7], side: [[-4.7, 0.75, 1.9], [0, 0.55, 0.15], 1], whole: [[-4.2, 1.7, 3.6], [0, 0.55, 0.1], 1], front: [[-2.5, 1.25, 4.9], [0, 0.6, 1.2], 1], rear: [[-2.5, 1.15, -4.9], [0, 0.6, -1.2], 1] };
+const SHOT: Record<string, [number[], number[], number]> = { wheel: [[-3.6, 0.8, 1.9], [-0.5, 0.42, 0.55], 1.7], side: [[-4.7, 0.75, 1.9], [0, 0.55, 0.15], 1], sill: [[-3.5, 0.8, -2.3], [-0.6, 0.4, -0.35], 1], whole: [[-4.2, 1.7, 3.6], [0, 0.55, 0.1], 1], front: [[-2.5, 1.25, 4.9], [0, 0.6, 1.2], 1], rear: [[-2.5, 1.15, -4.9], [0, 0.6, -1.2], 1] };
 let orbit = 0.7;
 /** Поворот от руки поверх вида раздела: цель плавно уходит к центру машины, камера не заходит в кузов и под дорогу */
 function turnCar(dt: number, at: THREE.Vector3) {
@@ -432,12 +432,12 @@ function turnCar(dt: number, at: THREE.Vector3) {
   const R = Math.max(Math.min(r * spin.zoom, Math.max(r, 9)), near, 2.3); camera.position.set(at.x + Math.sin(a) * c * R, Math.max(0.3, at.y + Math.sin(e) * R), at.z + Math.cos(a) * c * R); camera.lookAt(at);
 }
 function drawGarage(dt: number) {
-  const key = tune ? cat(tune).view : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on) orbit += dt * 0.12; world.update(60); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
+  const eye = tune ? cat(tune).items.find((i) => i.id === tryId)?.view ?? cat(tune).view : 'whole', key = tune ? eye : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on) orbit += dt * 0.12; world.update(60); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
   view.root.position.set(f.x, 0, f.z); view.root.rotation.set(0, Math.PI, 0); view.chassis.rotation.set(0, 0, 0); view.chassis.position.y = view.drop; view.setInside(false); view.setSteer(0.7, 0.3); view.brake(false); view.update(dt, vel.set(0, 0, 0)); fx.glows.length = 0;
   const p = camera.aspect < 1, a = Math.PI + Math.sin(orbit) * 0.75, r = p ? 8.6 : 6.4; camera.position.set(f.x + Math.sin(a) * r, 1.75, f.z + Math.cos(a) * r); camera.fov = p ? 50 : 42; camera.lookAt(f.x, 0.6, f.z); camera.updateProjectionMatrix(); if (!tune) turnCar(dt, v2.set(f.x, 0.6, f.z));
   if (tune) { // камера показывает то, что меняют
-    const [from, to, z] = SHOT[cat(tune).view], s = Math.sin(orbit * 2) * 0.35, k = p ? 1.5 : 1; view.root.updateMatrixWorld(true); v2.set(to[0], to[1], to[2] * (p ? z : 1)); v1.set(from[0], from[1], from[2] + s).sub(v2).multiplyScalar(k).add(v2); if (tune === 'wing' || tune === 'hood') v1.y += 0.55; v1.applyMatrix4(view.root.matrixWorld); v2.applyMatrix4(view.root.matrixWorld);
-    view.setSteer(0, cat(tune).view === 'wheel' ? -0.3 : 0); camera.position.copy(v1); camera.fov = p ? 46 : 38; camera.lookAt(v2); camera.updateProjectionMatrix(); turnCar(dt, v2);
+    const [from, to, z] = SHOT[eye], s = Math.sin(orbit * 2) * 0.35, k = p ? (tune === 'wing' ? 1.8 : 1.6) : tune === 'wing' ? 1.12 : 1; view.root.updateMatrixWorld(true); v2.set(to[0], to[1], to[2] * (p ? z : 1)); v1.set(from[0], from[1], from[2] + s).sub(v2).multiplyScalar(k).add(v2); if (tune === 'wing' || tune === 'hood') v1.y += 0.55; v1.applyMatrix4(view.root.matrixWorld); v2.applyMatrix4(view.root.matrixWorld);
+    view.setSteer(0, eye === 'wheel' ? -0.3 : 0); camera.position.copy(v1); camera.fov = p ? 46 : 38; camera.lookAt(v2); camera.updateProjectionMatrix(); turnCar(dt, v2);
     if (tune === 'flame') jets(view.flame, 1); if (tune === 'pipe' && tryId) { popT = popT < -1.6 ? 0.35 : popT - dt; if (popT > 0 && Math.random() < 0.6) jets('#ff8a2a', 0.55); }
     if (tune === 'smoke') { view.roll(0, dt * 14); smokeT += dt; if (smokeT > 0.09) { smokeT = 0; for (const x of [-0.75, 0.75]) { v1.set(x, 0.1, -view.def.axles[1]).applyMatrix4(view.root.matrixWorld); fx.tyre(v1, v2.set(0, 0, 1.6), 0.35, view.smoke ? glowColor(view.smoke) : undefined); } } }
   }

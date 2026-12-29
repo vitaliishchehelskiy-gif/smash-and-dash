@@ -24,6 +24,6 @@ export default defineConfig(({ mode }) => {
     plugins: yt ? [noVisibility, { name: 'english-page', transformIndexHtml: english }] : pg ? [playgama] : [],
     build: { outDir: yt ? 'dist-youtube' : pg ? 'dist-playgama' : 'dist', target: 'es2020', assetsInlineLimit: 0, chunkSizeWarningLimit: 900, modulePreload: { polyfill: false },
       // three отдельно от игры и кусками: YouTube советует файлы до 512 КБ
-      rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'core', test: /three\.core\.js/ }, { name: 'gl', test: /three\.module\.js/ }, { name: 'extra', test: /node_modules/ }] } } } },
+      rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'core', test: /three\.core\.js/ }, { name: 'gl', test: /three\.module\.js/ }, { name: 'extra', test: /node_modules/ }, { name: 'garage', test: /src\/(kit|aero|hoods|pipes|vinyl)\d?\.ts/ }] } } } },
   };
 });
