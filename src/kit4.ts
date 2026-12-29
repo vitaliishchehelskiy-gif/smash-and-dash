@@ -40,6 +40,8 @@ export function kit4(b: Body, spoiler: boolean): Piece[] {
     const ring = (a: number, h: number, n: number, off: number, pull = 0): V[] => ang.map((t) => { const c = sq(Math.cos(t), n), s = sq(Math.sin(t), n), x = cx + c * a * (c > 0 ? 1 + pull * (0.55 - s * 0.45) : 1), y = cy + s * h * (s > 0 && c > 0 ? 1 - 0.3 * pull * c : 1); return [m * x, y, -(Math.max(Zf(x), Z(x)) + off)]; });
     back.push(loft([ring(0.15, 0.116, 5, -0.05, 0.45), ring(0.15, 0.116, 5, 0.012, 0.45), ring(0.143, 0.109, 5, 0.024, 0.42), ring(0.118, 0.084, 3, 0.026, 0.16), ring(0.112, 0.076, 2.4, 0.02, 0.04), ring(0.107, 0.071, 2.1, 0.004), ring(0.1, 0.066, 2, -0.05), ring(0.088, 0.055, 2, -0.07)], true, false, [0, 0, -1]));
     back.push(loft([ring(0.1, 0.066, 2, -0.12), ring(0.001, 0.001, 2, -0.12)], true, false, [0, 0, -1])); // тёмное дно, чтобы сквозь трубу не было видно дорогу
+    const rim = (k: number, off: number): V[] => span(-1.45, 1.45, 25).map((t) => { const y = cy + Math.sin(t) * 0.0705, X = cx + Math.cos(t) * 0.1065, h = (y - 0.352) / 0.055, x = Math.min(X, 0.592 + 0.08 * Math.sqrt(Math.max(0, 1 - h * h))); return [m * (X + (x - X) * k), y, -(Z(X + (x - X) * k) + off)]; });
+    back.push(loft([rim(0, 0.005), rim(0.35, 0.005), rim(0.7, 0.005), rim(1, 0.005), rim(1, -0.03)], false, false, [0, 0, -1])); // между заводским отверстием и окном рамки виден крашеный бампер — закрываем
   }
   const rq = dense(outline(F, -1, d.rear.at, b.hubs[1].z - b.hubs[1].R - 0.045), 90), i0 = rq.findIndex((p) => p[0] > 0.74) / 89;
   back.push(...sweep(-1, rq, (_, u) => { const o = 0.034 - 0.012 * step(0.9, 1, u), y = 0.236; return [[-0.1, y], [o - 0.004, y + 0.003], [o, y - 0.002], [o - 0.003, y - 0.012], [-0.1, y - 0.014]]; }, i0));

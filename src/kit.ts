@@ -86,13 +86,13 @@ export function done(list: THREE.BufferGeometry[], crease = 0.6) {
 type Edge = { y: number; top: number; at: [number, number]; from?: number };
 interface Dim { /** кромка багажника: откуда и докуда искать, полуширина */ deck: [number, number, number]; /** губа и задняя юбка: низ, верх, на каких высотах снимать контур бампера; from — юбка только по углам, начиная с этой ширины */ front: Edge; rear: Edge; /** низ порога */ sill: number; /** трубы: x, y, z конца */ pipe: V; hood: [number, number, number] /* полуширина, перед, зад */ }
 export const DIM: Record<string, Dim> = {
-  car1: { deck: [-2.2, -2.64, 0.66], front: { y: 0.3, top: 0.41, at: [0.385, 0.415] }, rear: { y: 0.375, top: 0.455, at: [0.435, 0.465] }, sill: 0.24, pipe: [0.5, 0.35, -2.56], hood: [0.56, 2.45, 1.2] },
+  car1: { deck: [-2.2, -2.64, 0.66], front: { y: 0.3, top: 0.41, at: [0.385, 0.415] }, rear: { y: 0.375, top: 0.455, at: [0.435, 0.465] }, sill: 0.24, pipe: [0.413, 0.395, -2.47], hood: [0.56, 2.45, 1.2] },
   car2: { deck: [-1.75, -2.14, 0.64], front: { y: 0.2, top: 0.29, at: [0.27, 0.35] }, rear: { y: 0.31, top: 0.385, at: [0.37, 0.4] }, sill: 0.24, pipe: [0.32, 0.25, -2.16], hood: [0.56, 1.98, 0.9] },
   car3: { deck: [-1.15, -1.75, 0.54], front: { y: 0.066, top: 0.1, at: [0.07, 0.1] }, rear: { y: 0.055, top: 0.12, at: [0.09, 0.14], from: 0.6 }, sill: 0.075, pipe: [0.27, 0.19, -2.2], hood: [0.6, 1.8, 0.95] },
   car4: { deck: [-2.02, -2.4, 0.56], front: { y: 0.17, top: 0.23, at: [0.215, 0.27] }, rear: { y: 0.225, top: 0.27, at: [0.255, 0.285] }, sill: 0.2, pipe: [0.64, 0.33, -2.4], hood: [0.62, 2.1, 1.05] },
   car5: { deck: [-1.55, -2.12, 0.74], front: { y: 0.14, top: 0.2, at: [0.185, 0.22] }, rear: { y: 0.205, top: 0.25, at: [0.235, 0.275] }, sill: 0.2, pipe: [0.68, 0.33, -2.17], hood: [0.56, 1.95, 1.0] },
 };
-export interface Body { id: string; parts: Map<string, THREE.Object3D>; hubs: { x: number; y: number; z: number; R: number }[] }
+export interface Body { id: string; /** купленный обвес */ kit?: string; parts: Map<string, THREE.Object3D>; hubs: { x: number; y: number; z: number; R: number }[] }
 
 /** Контур бампера сверху: от середины до арки колеса, ровными шагами; вторая сторона — точное зеркало */
 export function outline(F: Field, s: 1 | -1, at: [number, number], end: number): [number, number][] {
