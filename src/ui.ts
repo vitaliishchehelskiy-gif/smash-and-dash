@@ -5,6 +5,7 @@ import { ART, DEFS, WHEEL } from './controls.ts';
 import { bought, cat, CATS, cleanPlate, EXTRA, PLATES, type Cat, type CatDef, type Item, fits } from './parts.ts';
 import { giftOf, GIFTS, multAt, needle, SCALE } from './offers.ts';
 import type { Save } from './save.ts';
+import { LOOKS } from './photo.ts';
 import { PG } from './sdk.ts';
 import { goalRows, type GoalRow } from './unlock.ts';
 import { specs } from './vehicle.ts';
@@ -45,7 +46,9 @@ export class UI {
   private pads: Record<string, HTMLElement> = {};
   /** Телефонное управление вместо кнопок с клавишами; arrows — стрелки вместо руля */
   touch = false; arrows = false; wheel: HTMLElement | null = null;
-  layout(touch: boolean, arrows: boolean) { this.touch = touch; this.arrows = arrows; document.body.classList.toggle('touch', touch); }
+  layout(touch: boolean, arrows: boolean) { this.touch = touch; this.arrows = arrows; document.body.classList.toggle('touch', touch); document.body.classList.toggle('arrows', arrows); }
+  /** Просвет между списком сверху и кнопками снизу, доли высоты экрана */
+  free(): [number, number] { const at = (q: string) => [...this.main.querySelectorAll(q)].map((e) => e.getBoundingClientRect()); return [Math.max(0, ...at('.gl').map((r) => r.bottom)) / innerHeight, Math.min(innerHeight, ...at('.go,.btn.day,.turn').map((r) => r.top)) / innerHeight]; }
   private phone() {
     const c = (id: Key, name: Key) => `<button class="ctl ${id}" data-pad="${id}" aria-label="${t(name)}">${ART[id]}<span>${t(name)}</span></button>`;
     return `${DEFS}<div class="tl">${this.arrows ? ['left', 'right'].map((k) => `<button class="ctl arrow" data-pad="${k}" aria-label="${t(k as Key)}">${I[k as 'left']}</button>`).join('') : `<button class="wheel" data-wheel aria-label="${t('wheel')}"><i id="wh">${WHEEL}</i></button>`}</div><div class="trc">${c('nitro', 'nitro')}${c('drift', 'hand')}${c('brake', 'brake')}${c('gas', 'gas')}</div>`;
@@ -87,7 +90,15 @@ export class UI {
   hint(k: Key | null, arrows = false) { if (this.$.hi) this.$.hi.innerHTML = k ? `${arrows ? `<div class="sides">${I.left}${I.right}</div>` : ''}<div class="hint">${t(k)}</div>` : ''; }
   close() { this.over.innerHTML = ''; }
   toast(k: Key, more = '') { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t(k) + more; this.el.append(d); d.onanimationend = () => d.remove(); }
-  pause(tasks: TaskRow[], loud: boolean) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${PG && !this.touch ? `<div class="note keys">${t('hintKeys')}<br>${t('hintKeys2')}</div>` : ''}${btn('resume', t('resume'), 'big')}<div class="mix">${btn('settings', t('settings'), 'dark')}<button class="btn dark" data-a="mute" aria-label="${t(loud ? 'sndOn' : 'sndOff')}" aria-pressed="${!loud}"><span>${loud ? I.loud : I.mute}</span></button></div>${btn('garage', t('garage'), 'dark')}</div></div>`; }
+  pause(tasks: TaskRow[], loud: boolean) { this.over.innerHTML = `<div class="dlg"><div class="box"><h1>${t('pause')}</h1>${taskList(tasks)}${PG && !this.touch ? `<div class="note keys">${t('hintKeys')}<br>${t('hintKeys2')}</div>` : ''}${btn('resume', t('resume'), 'big')}<div class="two">${btn('photo', `<i class="wi">${I.cam}</i>${t('photo')}`, 'dark')}${btn('garage', t('garage'), 'dark')}</div><div class="mix">${btn('settings', t('settings'), 'dark')}<button class="btn dark" data-a="mute" aria-label="${t(loud ? 'sndOn' : 'sndOff')}" aria-pressed="${!loud}"><span>${loud ? I.loud : I.mute}</span></button></div></div></div>`; }
+  /** Фоторежим: по краям кнопки, посередине машина. dof — размытие фона, null — на этой графике его нет */
+  photo(look: number, dof: boolean | null) {
+    this.over.innerHTML = `<div class="ph"><button class="p ico x" data-a="back" aria-label="${t('close')}"><span>✕</span></button>${dof === null ? '' : `<button class="p dof ${dof ? 'on' : ''}" data-a="dof" aria-pressed="${dof}"><span>${t('dof')}</span></button>`}<div class="turn">${t(this.touch ? 'photoHint' : 'photoHintPc')}</div>
+      <div class="pb"><div class="looks">${LOOKS.map((k, i) => `<button class="p ${i === look ? 'on' : ''}" data-a="look:${i}" aria-pressed="${i === look}"><i class="lk ${k}"></i><span>${t(('look' + i) as Key)}</span></button>`).join('')}</div><button class="snap" data-a="snap" aria-label="${t('snap')}"></button></div></div>`;
+  }
+  /** Кадр без единой кнопки: там, где игре нельзя сохранять файлы, снимок делает сам телефон */
+  clean() { this.over.innerHTML = `<button class="clean" data-a="back" aria-label="${t('close')}"></button>`; this.toast('photoClean'); }
+  shot(url: string, share: boolean) { this.over.innerHTML = `<div class="dlg solid shot"><img src="${url}" alt="${t('photo')}"><div class="gor">${btn('back', t('back'), 'dark')}${share ? btn('share', t('shareIt'), 'blue') : ''}${btn('savepic', t('saveIt'))}</div></div>`; }
   /** Шкала множителя: где бегунок сейчас и на чём его остановили */
   private x = 0; private from = 0; private held = false; private coins = 0;
   spin() { this.held = false; this.from = performance.now(); this.x = 0; }
@@ -119,7 +130,7 @@ export class UI {
   settings(s: Save, wipe: boolean) {
     const flip = (a: string, name: Key, v: boolean) => `<div class="row"><span>${t(name)}</span>${btn(a, t(v ? 'on' : 'off'), v ? '' : 'dark')}</div>`;
     const seg = (a: string, cur: number, l: string[]) => `<span class="seg">${l.map((x, i) => btn(`${a}:${i}`, x, i === cur ? '' : 'dark')).join('')}</span>`;
-    this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="pair eq">${flip('snd', 'snd', s.snd)}${flip('mus', 'mus', s.mus)}</div><div class="row"><span>${t('quality')}</span>${seg('q', s.quality + 1, [t('qm'), t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad, [t('wheel'), t('arrows')])}</div>` : ''}<div class="pair eq ${this.touch ? 'wide' : 'one'}">${flip('shake', 'shake', s.shake)}${this.touch ? flip('vib', 'vib', s.vib) : ''}</div><div class="two">${wipe ? btn('wipe', t('wipe'), 'dark') : ''}${btn('back', t('back'))}</div><button class="tiny" data-a="credits">${t('credits')}</button></div></div>`;
+    this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('settings')}</h1><div class="pair eq">${flip('snd', 'snd', s.snd)}${flip('mus', 'mus', s.mus)}</div><div class="row"><span>${t('quality')}</span>${seg('q', s.quality + 1, [t('qm'), t('q0'), t('q1'), t('q2')])}</div><div class="row"><span>${t('cam')}</span>${seg('cam', s.cam === 3 ? 1 : 0, [t('cam1'), t('cam3')])}</div>${this.touch ? `<div class="row"><span>${t('steering')}</span>${seg('pad', s.pad === 2 ? 1 : 0, [t('arrows'), t('wheel')])}</div>` : ''}<div class="pair eq ${this.touch ? 'wide' : 'one'}">${flip('shake', 'shake', s.shake)}${this.touch ? flip('vib', 'vib', s.vib) : ''}</div><div class="two">${wipe ? btn('wipe', t('wipe'), 'dark') : ''}${btn('back', t('back'))}</div><button class="tiny" data-a="credits">${t('credits')}</button></div></div>`;
   }
   /** Переспрашивает перед сбросом */
   wipe() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(34em,94vw)"><h1>${t('wipeAsk')}</h1><div class="note ask">${t('wipeText')}</div>${btn('wipeyes', t('wipeYes'), 'dark')}${btn('back', t('back'))}</div></div>`; }
@@ -129,7 +140,7 @@ export class UI {
   }
   /** Playgama не разрешает адреса сайтов на экранах игры: там они лежат в CREDITS.txt рядом с игрой */
   credits() { this.over.innerHTML = `<div class="dlg solid"><div class="box" style="width:min(38em,94vw)"><h1>${t('credits')}</h1>${CREDITS.map((c) => `<div class="cred"><b>${c.title}</b> — ${c.author}<br>${c.license}${PG ? '' : ` · ${c.src}`}</div>`).join('')}<div class="cred">${t('creditsNote')}<br>${PG ? t('creditsFile') : 'CC BY 4.0: creativecommons.org/licenses/by/4.0<br>CC BY 3.0: creativecommons.org/licenses/by/3.0<br>CC0: creativecommons.org/publicdomain/zero/1.0'}</div>${btn('back', t('back'))}</div></div>`; }
-  private bar2(s: Save) { return `<div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div><div class="turn">${t('turn')}</div>`; }
+  private bar2(s: Save) { return `<div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico ca" data-a="photo" aria-label="${t('photo')}">${I.cam}</button><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div><div class="turn">${t('turn')}</div>`; }
   /** Список разделов тюнинга; под названием — что стоит сейчас */
   tuning(car: string, s: Save) {
     const o = s.owned[car].tune, now = (c: CatDef) => { if (c.id === 'plate') return o.plate || PLATES[car]; const i = c.items.find((x) => x.id === o.t[c.id]); return i ? i.name[lang()] : t('stock'); };
@@ -169,7 +180,7 @@ export class UI {
       <div class="p spec"><span style="display:block">${sp.hp} ${t('hp')} · ${sp.top} ${t('kmh')} · ${sp.t100.toFixed(1)} ${t('sec100')} · ${t(c.rear === 1 ? 'rwd' : c.rear ? 'awd' : 'fwd')}</span></div>
       <div class="sw">${c.colors.map((x, k) => `<button data-a="color:${k}" class="${own && own.color === k ? 'on' : ''}" style="background:${x}" aria-label="${t('paint')} ${k + 1}"></button>`).join('')}</div>
       ${own ? `<div class="ups">${UPGRADES.map((u) => `<div style="display:grid;gap:.4em"><div class="p up"><small>${t(u)}</small>${bar(up[u], UPGRADE_MAX)}</div>${up[u] >= UPGRADE_MAX ? btn('none', t('max'), 'dark') : btn('up:' + u, coin + num(upgradeCost(up[u])), s.coins < upgradeCost(up[u]) ? 'no' : '')}</div>`).join('')}</div>` : `<div class="nx"><small>${t('toOpen')}</small>${goalList(goalRows(c.id, s))}</div>`}</div>
-      <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
+      <div class="tr"><div class="p money"><span style="display:block">${coin}${num(s.coins)}</span></div><button class="p ico ca" data-a="photo" aria-label="${t('photo')}">${I.cam}</button><button class="p ico" data-a="settings" aria-label="${t('settings')}">${I.gear}</button></div>
       ${tasks.length ? `<div class="gt"><small>${t('tasks')}</small>${taskList(tasks)}</div>` : ''}
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>${this.gift(s, !!own)}
       <div class="go gm"><button class="mapb" data-a="maps" aria-label="${t('pickMap')}">${top(s.map)}<b>${t(`map${s.map}`)}</b></button><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : (this.ads ? offer('ride', t('ride'), t('rideSub')) : '') + btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;

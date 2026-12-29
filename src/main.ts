@@ -25,6 +25,7 @@ import { label, met, onTrack, part, payOf, refill, type Task } from './tasks.ts'
 import { giftOf, giftTaken } from './offers.ts';
 import { pedal, TouchWheel } from './controls.ts';
 import { Post } from './post.ts';
+import { backward, develop, lens, LOOKS, Shot } from './photo.ts';
 
 type Mode = 'load' | 'run' | 'pause' | 'result' | 'garage';
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -33,7 +34,7 @@ const canvas = $<HTMLCanvasElement>('view'), cracks = $<HTMLCanvasElement>('crac
 let save: Save = parse('');
 let mode: Mode = 'load', held = false; // held — YouTube попросил остановиться
 let sim: Sim, view: CarView;
-let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' | 'wipe' | 'short' = 'none';
+let gIndex = 0, revived = false, counted = false, bonus = 0, banked = 0, runsSinceAd = 0, adBusy = false, settingsFrom: Mode = 'garage', dialog: 'none' | 'settings' | 'credits' | 'maps' | 'wipe' | 'short' | 'photo' | 'shot' = 'none';
 /** Чужая машина на один заезд, взятая за рекламу; пусто — едем на своей */
 let ride = '';
 let recordBefore = 0;
@@ -60,9 +61,11 @@ const padAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest
 const press = (e: PointerEvent, el: HTMLElement) => { pads.set(e.pointerId, el.dataset.pad!); force.set(e.pointerId, ui.touch ? pedal(e.clientY, el.getBoundingClientRect()) : 1); };
 const forceOf = (p: string) => { let k = 0; for (const [id, v] of pads) if (v === p) k = Math.max(k, force.get(id) ?? 1); return k; };
 const buzz = (ms: number) => { if (ui.touch && save.vib && navigator.userActivation?.hasBeenActive) try { navigator.vibrate?.(ms); } catch { /* нет вибромотора */ } };
-/** Раскладка: на телефоне руль и педали, на компьютере кнопки с клавишами. Ноутбук с сенсором переключается сам */
+/** Стрелки или баранка */
+const arrows = () => save.pad !== 2;
+/** Раскладка: на телефоне стрелки и педали, на компьютере кнопки с клавишами. Ноутбук с сенсором переключается сам */
 const desk = () => !(sdk.touch() ?? !fine.matches);
-function layout(touch: boolean) { if (ui.touch === touch && ui.arrows === !!save.pad) return; ui.layout(touch, !!save.pad); if (mode === 'run' || mode === 'pause') { ui.hud(rows(true)); const k = hintK; if (k) ui.hint(k as Parameters<UI['hint']>[0]); } }
+function layout(touch: boolean) { if (ui.touch === touch && ui.arrows === arrows()) return; ui.layout(touch, arrows()); if (mode === 'run' || mode === 'pause') { ui.hud(rows(true)); const k = hintK; if (k) ui.hint(k as Parameters<UI['hint']>[0]); } }
 const held1 = (p: string) => { for (const v of pads.values()) if (v === p) return true; return false; };
 addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch') layout(true); if (mode !== 'run' || e.button) return;
@@ -82,16 +85,19 @@ for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) c
 const spin = { yaw: 0, pitch: 0, zoom: 1, vy: 0, on: false, key: '' }, grips = new Map<number, [number, number]>();
 const unspin = () => { spin.yaw = spin.pitch = spin.vy = 0; spin.zoom = 1; spin.on = false; };
 const zoomBy = (k: number) => { spin.zoom = clamp(spin.zoom * k, 0.5, 1.5); spin.on = true; }, gap = () => { const [a, b] = [...grips.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-canvas.addEventListener('pointerdown', (e) => { if (mode !== 'garage' || dialog !== 'none' || e.button || grips.size > 1) return; (document.activeElement as HTMLElement | null)?.blur?.(); grips.set(e.pointerId, [e.clientX, e.clientY]); spin.vy = 0; });
+// Фоторежим: те же движения, но камера ходит свободно; двумя пальцами или правой кнопкой мыши кадр ещё и сдвигается
+const orbits = () => (mode === 'garage' && dialog === 'none') || dialog === 'photo';
+canvas.addEventListener('pointerdown', (e) => { if (!orbits() || (e.button && dialog !== 'photo') || grips.size > 1) return; (document.activeElement as HTMLElement | null)?.blur?.(); grips.set(e.pointerId, [e.clientX, e.clientY]); spin.vy = 0; });
 canvas.addEventListener('pointermove', (e) => {
-  const g = grips.get(e.pointerId); if (!g || mode !== 'garage') return; const two = grips.size > 1, was = two ? gap() : 0, k = 4.2 / Math.min(innerWidth, innerHeight) / grips.size, dx = (e.clientX - g[0]) * k, dy = (e.clientY - g[1]) * k; g[0] = e.clientX; g[1] = e.clientY;
+  const g = grips.get(e.pointerId); if (!g || !orbits()) return; const two = grips.size > 1, was = two ? gap() : 0, k = 4.2 / Math.min(innerWidth, innerHeight) / grips.size, dx = (e.clientX - g[0]) * k, dy = (e.clientY - g[1]) * k; g[0] = e.clientX; g[1] = e.clientY;
+  if (dialog === 'photo') { if (dx || dy) document.body.classList.add('spun'); if (two || e.buttons & 2) { shot.slide(dx, dy); if (two) shot.zoom(was / Math.max(20, gap())); } else shot.turn(dx, dy); return; }
   spin.yaw -= dx; spin.pitch += dy; spin.vy = spin.vy * 0.6 - dx * 0.4; if (dx || dy) { spin.on = true; document.body.classList.add('spun'); } if (two) zoomBy(was / Math.max(20, gap()));
 });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(n, (e) => { grips.delete(e.pointerId); });
-canvas.addEventListener('wheel', (e) => { if (mode === 'garage' && dialog === 'none') { e.preventDefault(); zoomBy(Math.exp(clamp(e.deltaY, -120, 120) * 0.0012)); } }, { passive: false });
-canvas.addEventListener('dblclick', () => { if (mode === 'garage') unspin(); });
+canvas.addEventListener('wheel', (e) => { if (!orbits()) return; e.preventDefault(); const k = Math.exp(clamp(e.deltaY, -120, 120) * 0.0012); if (dialog === 'photo') shot.zoom(k); else zoomBy(k); }, { passive: false });
+canvas.addEventListener('dblclick', () => { if (dialog === 'photo') shot.open(camera.aspect < 1); else if (mode === 'garage') unspin(); });
 addEventListener('pointerdown', () => sound.unlock(), true);
-for (const n of ['contextmenu', 'gesturestart', 'selectstart']) document.addEventListener(n, (e) => e.preventDefault());
+for (const n of ['contextmenu', 'gesturestart', 'selectstart']) document.addEventListener(n, (e) => { if (!(e.target instanceof HTMLImageElement)) e.preventDefault(); }); // готовый снимок можно сохранить и долгим нажатием
 document.addEventListener('touchmove', (e) => { if (!(e.target as HTMLElement).closest?.('.dlg,.scroll')) e.preventDefault(); }, { passive: false });
 addEventListener('keydown', (e) => {
   if (held) return; // площадка попросила паузу
@@ -215,11 +221,17 @@ async function action(a: string) {
       case 'settings': settingsFrom = mode; dialog = 'settings'; openSettings(); break;
       case 'wipe': if (settingsFrom === 'garage') { dialog = 'wipe'; ui.wipe(); } break;
       case 'wipeyes': if (dialog !== 'wipe') break; dialog = 'none'; save = restart(save); won = []; driftShown = false; store(save); await toGarage(); break;
+      case 'photo': openPhoto(); break;
+      case 'look': if (dialog === 'photo') { shot.look = clamp(+v | 0, 0, LOOKS.length - 1); showPhoto(); } break;
+      case 'dof': if (dialog === 'photo') { shot.dof = !shot.dof; showPhoto(); } break;
+      case 'snap': snap(); break;
+      case 'savepic': if (FILES) savePic(); break;
+      case 'share': if (FILES && pic) void navigator.share({ files: [pic] }).catch(() => { /* игрок передумал */ }); break;
       case 'credits': dialog = 'credits'; ui.credits(); break;
       case 'back': back(); break;
       case 'q': save.quality = +v - 1; save.autoQ = false; applyQuality(); store(save); openSettings(); break;
       case 'cam': save.cam = v === undefined ? (save.cam === 3 ? 1 : 3) : v === '1' ? 3 : 1; chaseReady = false; showCracks(); store(save); if (v !== undefined) openSettings(); break;
-      case 'pad': save.pad = v === '1' ? 1 : 0; layout(ui.touch); store(save); openSettings(); break;
+      case 'pad': save.pad = v === '1' ? 2 : 1; layout(ui.touch); store(save); openSettings(); break;
       case 'vib': save.vib = !save.vib; store(save); buzz(30); openSettings(); break;
       case 'snd': case 'mus': save[k] = !save[k]; tone(); openSettings(); break;
       case 'mute': save.snd = save.mus = !loud(); tone(); if (mode === 'pause') showPause(); break;
@@ -231,8 +243,26 @@ async function action(a: string) {
 const tone = () => { sound.prefs(save.snd, save.mus); store(save); };
 const openSettings = () => ui.settings(save, settingsFrom === 'garage');
 let mapWas = 0;
-function back() { if (dialog === 'short') { dialog = 'none'; ui.close(); } else if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') showPause(); else ui.close(); } }
+function back() { if (dialog === 'shot') { drop(); showPhoto(); } else if (dialog === 'photo') closePhoto(); else if (dialog === 'short') { dialog = 'none'; ui.close(); } else if (dialog === 'maps') { dialog = 'none'; ui.close(); if (save.map !== mapWas) applyMap(); ui.garage(gIndex, save, rows(false)); } else if (dialog === 'credits' || dialog === 'wipe') { dialog = 'settings'; openSettings(); } else if (dialog === 'settings') { dialog = 'none'; if (settingsFrom === 'pause') showPause(); else ui.close(); } }
 function escape() { if (adBusy) return; if (dialog !== 'none') back(); else if (tune !== null) void action('tuneback'); else if (mode === 'pause') void action('resume'); }
+
+/* ---------- фото ---------- */
+const shot = new Shot(), glass = document.createElement('div'); glass.id = 'lens'; $('ui').before(glass);
+/** Площадки не дают игре сохранять файлы и предлагать поделиться: там кнопки просто прячутся, снимок делает телефон */
+const FILES = !inYT && !PG;
+let pic: File | null = null, picUrl = '', picReq = 0;
+const drop = () => { if (picUrl) URL.revokeObjectURL(picUrl); picUrl = ''; pic = null; picReq++; };
+const showPhoto = () => { dialog = 'photo'; glass.innerHTML = lens(shot.look); ui.photo(shot.look, post && save.quality === 2 ? shot.dof : null); };
+function openPhoto() { if (dialog !== 'none' || (mode !== 'pause' && mode !== 'garage')) return; grips.clear(); shot.open(camera.aspect < 1); document.body.classList.remove('spun'); document.body.classList.add('photo'); showPhoto(); }
+function closePhoto() { drop(); grips.clear(); glass.innerHTML = ''; dialog = 'none'; document.body.classList.remove('photo'); chaseReady = false; if (mode === 'pause') showPause(); else ui.close(); }
+/** Снимок крупнее экрана: кадр рисуется отдельно и сразу забирается с холста */
+function snap() {
+  if (dialog !== 'photo') return; if (!FILES) { dialog = 'shot'; ui.clean(); return; }
+  drop(); const id = picReq, keep = renderer.getPixelRatio(); renderer.setPixelRatio(Math.max(keep, (save.quality < 1 ? 1440 : 2160) / Math.max(innerWidth, innerHeight))); resize(); tick(last, true);
+  const c = develop(canvas, shot.look, document.title); renderer.setPixelRatio(keep); resize(); tick(last, true); ui.flash('#fff');
+  c.toBlob((b) => { if (!b || id !== picReq || dialog !== 'photo') return; pic = new File([b], `smash-and-dash-${Date.now().toString(36)}.jpg`, { type: b.type }); picUrl = URL.createObjectURL(b); dialog = 'shot'; glass.innerHTML = ''; ui.shot(picUrl, !!navigator.canShare?.({ files: [pic] })); }, 'image/jpeg', 0.93);
+}
+function savePic() { if (!pic) return; const a = document.createElement('a'); a.href = picUrl; a.download = pic.name; a.click(); }
 
 /* ---------- графика ---------- */
 /** Дымка прячет край мира; на серпантине дорога петляет, поэтому край ближе */
@@ -258,8 +288,11 @@ function applyQuality() {
   if (sim && mode !== 'load') world.setRoad(mode === 'garage' ? garageRoad : sim.road, world.seed);
   resize();
 }
+let wide = 0, high = 0;
+/** Экран повернули или растянули */
+const turned = () => { if (innerWidth !== wide || innerHeight !== high) { resize(); jump = true; } };
 function resize() {
-  const w = innerWidth, h = innerHeight; if (!w || !h) return;
+  const w = innerWidth, h = innerHeight; if (!w || !h) return; wide = w; high = h;
   renderer.setSize(w, h, false); camera.aspect = w / h; const d = Math.min(devicePixelRatio, 2); cracks.width = w * d; cracks.height = h * d;
   post?.size(w, h, renderer.getPixelRatio());
   fx.height(h * renderer.getPixelRatio()); drawCracks();
@@ -284,6 +317,8 @@ function drawCracks() {
 
 let garageRoad: Road = makeRoad(makeRng(4), 0);
 const F: Frame = { x: 0, z: 0, h: 0, k: 0 }, F2: Frame = { x: 0, z: 0, h: 0, k: 0 }, vel = new THREE.Vector3(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), qRoot = new THREE.Quaternion(), qCam = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), right = new THREE.Vector3();
+/** Экран повернули: камера встаёт на место сразу, а не доплывает; на паузе она и не доплыла бы */
+let jump = false;
 let camYaw = 0, camSide = 0, fov = 70, shake = 0, stand = 0, acc = 0, last = 0, pitch = 0, roll = 0, heave = 0, smokeT = 0;
 let gasWas = 0, popT = 0;
 let hintT = 0, hintK: string | null = null;
@@ -345,7 +380,7 @@ function tutorial() {
   if (sim.v < 1 && !sim.dead) { stand += T.dt; if (stand > (save.runs ? 1.2 : 0.2) && hintK === null) hint(ui.touch ? 'hintGas' : 'hintKeys', 60); } else { if (hintK === 'hintGas' || hintK === 'hintKeys') { if (sim.v > 6) hint(null); } stand = 0; }
   if (save.runs > 0 || revived) return; const q = sim.moving;
   const once = (a: number, b: number) => q >= a && q < b;
-  if (once(0.1, 0.13) && ui.touch) hint(save.pad ? 'hintSteer' : 'hintWheel', 2.2, !!save.pad); else if (once(2.15, 2.18) && !sim.road.lap) hint('hintNear', 2.2);
+  if (once(0.1, 0.13) && ui.touch) hint(arrows() ? 'hintSteer' : 'hintWheel', 2.2, arrows()); else if (once(2.15, 2.18) && !sim.road.lap) hint('hintNear', 2.2);
   else { const c = sim.road.nextCurve(sim.s); if (c && !driftShown && sim.s > c.a - 25 && q > 5) { driftShown = true; hint(ui.touch ? 'hintHand' : 'hintDrift', 4.5); } }
 }
 let driftShown = false, blink = 0;
@@ -355,7 +390,7 @@ function drawRun(dt: number, active: boolean) {
   // Экран обновляется чаще или реже физики: рисуем положение на момент кадра, иначе машина дёргается
   const ah = acc, near = 1 - sim.road.at(sim.s, F).k * sim.d, S = sim.s + (sim.v / near) * ah, D = clamp(sim.d + sim.vd * ah, -sim.veh.reach, sim.veh.reach); // внутри дуги отметка дороги бежит быстрее машины
   const f = sim.road.at(S, F), slip = sim.slip, def = view.def;
-  world.update(sim.s); world.life.update(sim.road, sim.s, active ? dt : 0); world.light(f.x, f.z, f.h);
+  world.update(sim.s, dialog === 'photo' || dialog === 'shot' ? backward(camera, f.h) : 0); world.life.update(sim.road, sim.s, active ? dt : 0); world.light(f.x, f.z, f.h);
   place(view.root, S, D, sim.yaw + (sim.yawRate - (f.k * sim.v) / near) * ah);
   // Руль и колёса показывают настоящий угол из физики, в заносе это контрруление
   steerView.v += (clamp(sim.wheelAngle * 2.6, -2.4, 2.4) - steerView.v) * Math.min(1, dt * 14);
@@ -386,6 +421,7 @@ function drawRun(dt: number, active: boolean) {
     if (save.quality > 0) { v.root.updateMatrixWorld(); v1.set(flash ? 0.33 : -0.33, 1.46, -0.12).applyMatrix4(v.root.matrixWorld); fx.glows.push({ x: v1.x, y: v1.y, z: v1.z, size: 1.9, r: flash ? 1 : 0.12, g: flash ? 0.1 : 0.3, b: flash ? 0.06 : 1, a: 0.8 }); shine(fx.glows, v.lamps.front, v.root.matrixWorld, camera.position, WARM, 0.32, 0.75, v.dents?.dark); }
   }, camera, (scene.fog as THREE.Fog).far + 4);
 
+  if (posing()) { view.setInside(false); view.brake(sim.brake > 0); if (sim.nitroT > 0) jets(view.flame, 1); pose(f); return; }
   // Камера
   view.brake(sim.brake > 0); shake = Math.max(0, shake - dt * 1.9); const sh = save.shake ? shake * shake : 0;
   if (save.cam === 3) {
@@ -400,30 +436,36 @@ function drawRun(dt: number, active: boolean) {
   camYaw += (-slip * 0.62 - sim.course * 0.45 + clamp(f.k * 22, -0.12, 0.12) - camYaw) * Math.min(1, dt * 9);
   camSide += (clamp(-sim.latAcc * 0.002, -0.05, 0.05) - camSide) * Math.min(1, dt * 5);
   const portrait = clamp((1.15 - camera.aspect) / 0.5, 0, 1), sp = clamp((sim.v - 28) / 33, 0, 1), nit = sim.nitroT > 0 ? 1 : 0;
-  // В портрете камера ближе к центру и выше, чтобы дорога занимала большую часть кадра
-  const [ex, ey, ez] = def.eye; v1.set(lerp(ex, ex * 0.55, portrait) - camSide, ey + portrait * 0.02, lerp(ez + (def.cabin ? 0 : clamp(slip, 0, 0.6) * 0.65), def.pz, portrait) - nit * 0.05);
+  // На стоящем телефоне камера ближе к центру, а дорога — в середине экрана: сверху показатели, снизу кнопки
+  const [ex, ey, ez] = def.eye; v1.set(lerp(ex, ex * 0.55, portrait) - camSide, ey, lerp(ez + (def.cabin ? 0 : clamp(slip, 0, 0.6) * 0.65), def.pz + 0.03, portrait) - nit * 0.05);
   v1.applyMatrix4(view.chassis.matrixWorld); camera.position.copy(v1); if (sh) camera.position.y += Math.sin(performance.now() * 0.09) * 0.035 * sh;
   view.chassis.getWorldQuaternion(qRoot); eul.set(-def.pitch - (def.cabin ? portrait * 0.1 : 0) + (sh ? Math.sin(performance.now() * 0.071) * 0.03 * sh : 0), Math.PI - camYaw, (sh ? Math.sin(performance.now() * 0.057) * 0.035 * sh : 0) + slip * 0.1); camera.quaternion.copy(qRoot).multiply(qCam.setFromEuler(eul));
-  const want = lerp(64, 88, portrait) + sp * 7 + nit * 11; fov += (want - fov) * Math.min(1, dt * 5); camera.fov = fov; camera.updateProjectionMatrix();
-  // Сдвиг кадра: горизонт выше центра экрана, приборная панель внизу
-  camera.projectionMatrix.elements[9] = lerp(-0.02, -0.1, portrait); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  const want = lerp(64, 86, portrait) + sp * 7 + nit * 11; fov += (want - fov) * (jump ? 1 : Math.min(1, dt * 5)); jump = false; camera.fov = fov; camera.updateProjectionMatrix();
+  camera.projectionMatrix.elements[9] = lerp(-0.02, 0.02, portrait); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
 }
+const posing = () => dialog === 'photo' || dialog === 'shot';
+/** Сколько метров вбок от середины дороги свободно: дальше дома, отбойник или скала */
+const SIDE = [12, 13, 8.2, 13.2];
+/** Ставит камеру фоторежима; дальше неё до машины — расстояние резкости */
+let focus = 0;
+function pose(f: Frame) { focus = shot.frame(camera, view.root, view.def.half, f, SIDE[save.map]); }
 /** Камера сзади: держится направления движения, а не кузова, поэтому в заносе машину видно боком */
 function chase(dt: number, h: number, slip: number, sh: number, d: number) {
   view.setInside(false); const portrait = clamp((1.15 - camera.aspect) / 0.5, 0, 1), nit = sim.nitroT > 0 ? 1 : 0, sp = clamp((sim.v - 28) / 33, 0, 1), half = view.def.half[1];
   const yaw = h + sim.course * 0.45 + slip * 0.12, dist = half + lerp(3.7, 6.2, portrait) + sp * 0.5 + nit * 0.9;
-  if (!chaseReady) { chaseReady = true; chaseYaw = yaw; chaseDist = dist; chaseD = d; fov = 60; }
+  if (jump) chaseDist = dist; if (!chaseReady) { chaseReady = true; chaseYaw = yaw; chaseDist = dist; chaseD = d; fov = 60; }
   chaseD += (d - chaseD) * Math.min(1, dt * 7); const lag = clamp(chaseD - d, -1.3, 1.3), lx = Math.cos(h) * lag, lz = Math.sin(h) * lag; // машина в кадре смещается раньше камеры
   chaseYaw += (yaw - chaseYaw) * Math.min(1, dt * 7); chaseDist += (dist - chaseDist) * Math.min(1, dt * 3);
   const p = view.root.position, sx = Math.sin(chaseYaw), sz = -Math.cos(chaseYaw), n = performance.now();
   // Цель чуть впереди машины; при повороте кузов смещается в кадре
   camera.position.set(p.x + lx - sx * chaseDist, lerp(1.95, 2.9, portrait) + heave * 0.5 + Math.sin(n * 0.09) * 0.07 * sh, p.z + lz - sz * chaseDist); camera.up.set(Math.cos(chaseYaw) * roll * 0.25, 1, Math.sin(chaseYaw) * roll * 0.25);
   camera.lookAt(p.x + lx + sx * 5, lerp(0.95, 0.7, portrait) + Math.sin(n * 0.07) * 0.06 * sh, p.z + lz + sz * 5); camera.up.set(0, 1, 0);
-  const want = lerp(58, 72, portrait) + sp * 8 + nit * 11; fov += (want - fov) * Math.min(1, dt * 5); camera.fov = fov; camera.updateProjectionMatrix();
+  const want = lerp(58, 72, portrait) + sp * 8 + nit * 11; fov += (want - fov) * (jump ? 1 : Math.min(1, dt * 5)); jump = false; camera.fov = fov; camera.updateProjectionMatrix();
 }
 /** Откуда и куда смотрит камера в разделах тюнинга, в осях машины; третье — сдвиг цели в портрете */
 const SHOT: Record<string, [number[], number[], number]> = { wheel: [[-3.6, 0.8, 1.9], [-0.5, 0.42, 0.55], 1.7], side: [[-4.7, 0.75, 1.9], [0, 0.55, 0.15], 1], sill: [[-3.5, 0.8, -2.3], [-0.6, 0.4, -0.35], 1], whole: [[-4.2, 1.7, 3.6], [0, 0.55, 0.1], 1], front: [[-2.5, 1.25, 4.9], [0, 0.6, 1.2], 1], rear: [[-2.5, 1.15, -4.9], [0, 0.6, -1.2], 1] };
-let orbit = 0.7;
+/** На стоящем телефоне машина встаёт в просвет между списком и кнопками: lift — его середина, доля высоты; tight — во сколько раз отъехать, чтобы поместиться */
+let orbit = 0.7, lift = -1, tight = 1;
 /** Поворот от руки поверх вида раздела: цель плавно уходит к центру машины, камера не заходит в кузов и под дорогу */
 function turnCar(dt: number, at: THREE.Vector3) {
   if (!grips.size) { spin.yaw += spin.vy; spin.vy *= Math.exp(-dt * 5); if (Math.abs(spin.vy) < 1e-4) spin.vy = 0; } if (!spin.on) return;
@@ -432,16 +474,17 @@ function turnCar(dt: number, at: THREE.Vector3) {
   const R = Math.max(Math.min(r * spin.zoom, Math.max(r, 9)), near, 2.3); camera.position.set(at.x + Math.sin(a) * c * R, Math.max(0.3, at.y + Math.sin(e) * R), at.z + Math.cos(a) * c * R); camera.lookAt(at);
 }
 function drawGarage(dt: number) {
-  const eye = tune ? cat(tune).items.find((i) => i.id === tryId)?.view ?? cat(tune).view : 'whole', key = tune ? eye : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on) orbit += dt * 0.12; world.update(60); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
-  view.root.position.set(f.x, 0, f.z); view.root.rotation.set(0, Math.PI, 0); view.chassis.rotation.set(0, 0, 0); view.chassis.position.y = view.drop; view.setInside(false); view.setSteer(0.7, 0.3); view.brake(false); view.update(dt, vel.set(0, 0, 0)); fx.glows.length = 0;
-  const p = camera.aspect < 1, a = Math.PI + Math.sin(orbit) * 0.75, r = p ? 8.6 : 6.4; camera.position.set(f.x + Math.sin(a) * r, 1.75, f.z + Math.cos(a) * r); camera.fov = p ? 50 : 42; camera.lookAt(f.x, 0.6, f.z); camera.updateProjectionMatrix(); if (!tune) turnCar(dt, v2.set(f.x, 0.6, f.z));
+  const eye = tune ? cat(tune).items.find((i) => i.id === tryId)?.view ?? cat(tune).view : 'whole', key = tune ? eye : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on && !posing()) orbit += dt * 0.12; world.update(60, backward(camera, garageRoad.at(60, F).h)); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
+  view.root.position.set(f.x, 0, f.z); view.root.rotation.set(0, Math.PI, 0); view.chassis.rotation.set(0, 0, 0); view.chassis.position.y = view.drop; view.setInside(false); view.setSteer(0.7, 0.3); view.brake(false); view.update(dt, vel.set(0, 0, 0)); fx.glows.length = 0; if (posing()) { pose(f); return; }
+  const p = camera.aspect < 1, a = Math.PI + Math.sin(orbit) * 0.75; if (p) { const [top, low] = ui.free(), k = lift < 0 ? 1 : Math.min(1, dt * 6); lift += ((top + low) / 2 - lift) * k; tight += (Math.max(1, 0.2 / Math.max(0.1, low - top)) - tight) * k; } else lift = -1;
+  const r = p ? 9.1 * tight : 6.4 * clamp(1.9 / camera.aspect, 1, 1.3); camera.position.set(f.x + Math.sin(a) * r, 1.75, f.z + Math.cos(a) * r); camera.fov = p ? 50 : 42; camera.lookAt(f.x, 0.6, f.z); camera.updateProjectionMatrix(); if (!tune) turnCar(dt, v2.set(f.x, 0.6, f.z));
   if (tune) { // камера показывает то, что меняют
-    const [from, to, z] = SHOT[eye], s = Math.sin(orbit * 2) * 0.35, k = p ? (tune === 'wing' ? 1.8 : 1.6) : tune === 'wing' ? 1.12 : 1; view.root.updateMatrixWorld(true); v2.set(to[0], to[1], to[2] * (p ? z : 1)); v1.set(from[0], from[1], from[2] + s).sub(v2).multiplyScalar(k).add(v2); if (tune === 'wing' || tune === 'hood') v1.y += 0.55; v1.applyMatrix4(view.root.matrixWorld); v2.applyMatrix4(view.root.matrixWorld);
+    const [from, to, z] = SHOT[eye], s = Math.sin(orbit * 2) * 0.35, k = p ? (tune === 'wing' ? 1.9 : 1.7) * tight : tune === 'wing' ? 1.12 : 1; view.root.updateMatrixWorld(true); v2.set(to[0], to[1], to[2] * (p ? z : 1)); v1.set(from[0], from[1], from[2] + s).sub(v2).multiplyScalar(k).add(v2); if (tune === 'wing' || tune === 'hood') v1.y += 0.55; v1.applyMatrix4(view.root.matrixWorld); v2.applyMatrix4(view.root.matrixWorld);
     view.setSteer(0, eye === 'wheel' ? -0.3 : 0); camera.position.copy(v1); camera.fov = p ? 46 : 38; camera.lookAt(v2); camera.updateProjectionMatrix(); turnCar(dt, v2);
     if (tune === 'flame') jets(view.flame, 1); if (tune === 'pipe' && tryId) { popT = popT < -1.6 ? 0.35 : popT - dt; if (popT > 0 && Math.random() < 0.6) jets('#ff8a2a', 0.55); }
     if (tune === 'smoke') { view.roll(0, dt * 14); smokeT += dt; if (smokeT > 0.09) { smokeT = 0; for (const x of [-0.75, 0.75]) { v1.set(x, 0.1, -view.def.axles[1]).applyMatrix4(view.root.matrixWorld); fx.tyre(v1, v2.set(0, 0, 1.6), 0.35, view.smoke ? glowColor(view.smoke) : undefined); } } }
   }
-  camera.projectionMatrix.elements[8] = p ? 0 : -0.26; camera.projectionMatrix.elements[9] = p ? 0.28 : 0.02; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  camera.projectionMatrix.elements[8] = p ? 0 : -0.26; camera.projectionMatrix.elements[9] = p ? lift * 2 - 1 : 0.02 + clamp((1.9 / camera.aspect - 1) * 0.6, 0, 0.3); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); // на почти квадратном экране машина ниже: сбоку кнопки, снизу пусто
 }
 
 /* ---------- цикл ---------- */
@@ -481,19 +524,19 @@ function tick(now: number, draw: boolean) {
   if (mode === 'result' && draw) ui.swing(now);
   const active = mode === 'run', dt = active ? real : 0;
   if (mode === 'garage') drawGarage(real); else if (mode !== 'load') drawRun(active ? real : 0, active);
-  if (save.quality > 0 && (mode === 'garage' || save.cam === 3)) carGlow(mode === 'garage' && tune !== 'lamp' ? 0.2 : view.lamp2 ? 0.5 : 0.3, mode !== 'garage' && sim.brake > 0);
+  if (save.quality > 0 && (mode === 'garage' || save.cam === 3 || posing())) carGlow(mode === 'garage' && tune !== 'lamp' ? 0.2 : view.lamp2 ? 0.5 : 0.3, mode !== 'garage' && sim.brake > 0);
   fx.car(view.root, camera, view.def.half, mode === 'run' && save.cam === 1, save.quality === 2 && !!post); fx.update(mode === 'garage' ? real : dt, active ? clamp((sim.nitroT > 0 ? 1 : 0) + clamp((sim.v - 48) / 60, 0, 0.3), 0, 1) : 0, sim.v, save.quality > 0);
   sound.drive(active, sim.rpm, sim.gas, Math.abs(sim.v) * 3.6, Math.min(1, Math.max(sim.rearSlide * 0.9, sim.frontSlide)), sim.nitroT > 0 ? 1 : 0);
   { let near = 1e9; if (active && sim.police.on) for (const c of sim.police.alive) near = Math.min(near, Math.abs(c.s - sim.s)); sound.siren(clamp(1.1 - near / 90, 0, 1)); }
-  if (draw) { if (save.cam === 1 && mode !== 'garage' && view.cabin) view.cabin.reflect(renderer, scene, view.root, save.quality > 0);
-    if (save.quality === 2 && post) post.render(real, mode === 'run' ? clamp((sim.v - 40) / 70, 0, 0.35) + (sim.nitroT > 0 ? 0.65 : 0) : 0); else renderer.render(scene, camera); }
+  if (draw) { if (save.cam === 1 && mode !== 'garage' && !posing() && view.cabin) view.cabin.reflect(renderer, scene, view.root, save.quality > 0);
+    if (save.quality === 2 && post) post.render(real, mode === 'run' ? clamp((sim.v - 40) / 70, 0, 0.35) + (sim.nitroT > 0 ? 0.65 : 0) : 0, posing() && shot.dof ? focus : 0); else renderer.render(scene, camera); }
 }
 
 const START = ['sedan', 'minivan', 'pickup'];
 async function boot() {
   const lang = await sdk.language(); let got = 0; const all = 7, part1 = <V>(p: Promise<V>) => p.then((v) => { const k = 0.1 + (0.9 * ++got) / all; ui.loading(k); sdk.progress(k); return v; });
   setLang(lang); document.documentElement.lang = language(); document.title = language() === 'ru' && !PG ? 'Разваливайся и гони' : 'Smash & Dash'; ui.loading(0.1);
-  const sky = part1(skyReady()); save = parse(await part1(sdk.load())); ui.layout(!desk(), !!save.pad); ui.ads = sdk.canReward(); sound.prefs(save.snd, save.mus);
+  const sky = part1(skyReady()); save = parse(await part1(sdk.load())); ui.layout(!desk(), arrows()); ui.ads = sdk.canReward(); sound.prefs(save.snd, save.mus);
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch { ui.fatal('glErr'); sdk.error(); return; }
   if (save.autoQ) { // сниженная автоматически графика через несколько запусков пробует подняться на ступень, но не выше, чем потянет видеочип
     const top = guess(renderer.getContext()); if (save.quality < top) { if (save.hold) save.hold--; else save.quality++; } else save.quality = top;
@@ -505,7 +548,7 @@ async function boot() {
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (mode === 'run') pause(); });
   scene.add(camera); await sky;
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
-  applyMap(); resize(); addEventListener('resize', resize);
+  applyMap(); resize(); addEventListener('resize', turned); new ResizeObserver(turned).observe(canvas); // Safari при повороте сообщает новый размер с опозданием
   sdk.lifecycle(suspend, resume); sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
   await Promise.all([cars, part1(photosReady())]); await traffic.load(START); await part1(setCar(save.car));

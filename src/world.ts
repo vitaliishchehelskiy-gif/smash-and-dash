@@ -302,11 +302,11 @@ export class World {
     }
     return out;
   }
-  update(s: number) {
-    const first = Math.floor(s / CH) - 1;
-    if (first === this.first) return;
-    this.first = first; const land = this.land, chunks = land?.chunks ?? this.chunks, inst = land?.inst ?? this.inst;
-    const n = chunks.length, count = this.count + n - N; // на серпантине куски длиннее видны поперёк, их больше
+  /** back — какая доля построенного стоит позади машины, 0…1: в фоторежиме и в гараже камера смотрит и назад */
+  update(s: number, back = 0) {
+    const land = this.land, chunks = land?.chunks ?? this.chunks, inst = land?.inst ?? this.inst, n = chunks.length, count = this.count + n - N; // на серпантине куски длиннее видны поперёк, их больше
+    const mid = Math.floor(s / CH) - 1, first = mid - Math.round(back * (count - 3)); if (first === this.first) return;
+    this.first = first; const near = (i: number) => i < mid + this.near && i > mid - this.near;
     const fresh: number[] = []; for (let i = first; i < first + n; i++) { const k = ((i % n) + n) % n, c = chunks[k]; if (c.idx !== i) { c.idx = i; fresh.push(k); if (land) land.fill(c.mesh, i, this.road); else this.fill(c.mesh, i); } } this.floors.get(land ?? null)?.sync(fresh);
     for (const k of this.slots.keys()) if (k < first || k >= first + n) this.slots.delete(k);
     const cnt: Record<string, number> = {}, m = new THREE.Matrix4(), q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color(), by = new Map<string, THREE.InstancedMesh[]>(); for (const i of inst) { const l = by.get(i.kind); if (l) l.push(i.mesh); else by.set(i.kind, [i.mesh]); }
@@ -320,7 +320,7 @@ export class World {
     };
     for (let i = first; i < first + count; i++) {
       if (!this.slots.has(i)) this.slots.set(i, land ? land.plan(i) : this.plan(i));
-      for (const o of this.slots.get(i)!) if (!o.near || i < first + this.near) put(i < first + this.near ? o.kind : FAR[this.map][o.kind] ?? o.kind, o.s, o.d, o.ry, o.sc, o.tint, o.y, o.to);
+      for (const o of this.slots.get(i)!) if (!o.near || near(i)) put(near(i) ? o.kind : FAR[this.map][o.kind] ?? o.kind, o.s, o.d, o.ry, o.sc, o.tint, o.y, o.to);
       for (let k = 0; k < 4; k++) { const ss = (i + k / 4) * CH, c = this.road.at(ss, this.f).k; if (Math.abs(c) > 0.0022 && (land || !(this.cross(i) && k < 2))) { put('sign', ss, -Math.sign(c) * 8.4, c > 0 ? 0 : Math.PI, 1); put('pole', ss, -Math.sign(c) * 8.4, 0, 1); } }
     }
     for (const { kind, mesh } of inst) { const c = (mesh.count = Math.min((cnt[kind] ?? -1) + 1, mesh.instanceMatrix.count)); mesh.visible = c > 0; if (c) for (const a of [mesh.instanceMatrix, mesh.instanceColor]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, c * a.itemSize); a.needsUpdate = true; } }
