@@ -7,9 +7,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 type Std = THREE.MeshStandardMaterial;
 const body = (o: THREE.Object3D) => !/^(wheel_|steering)/.test(o.name);
 /** Какие материалы округлять (кроме них — ничего, у решёток и так много треугольников) и сколько раз делить */
-const REFINE: Record<string, { mats: string[]; levels: number; /** косинус угла, до которого грань сглаживается */ soft?: number }> = {
+const REFINE: Record<string, { mats: string[]; levels: number; /** косинус угла, до которого грань сглаживается */ soft?: number; /** сколько раз разгладить нормали краски: у грубой сетки блики ломаются по треугольникам */ calm?: number }> = {
   car1: { mats: ['paint', 'glass', 'm1'], levels: 1 }, car2: { mats: ['paint', 'glass'], levels: 1 }, car3: { mats: ['paint', 'glass'], levels: 1 },
-  car4: { mats: ['paint', 'glass', 'm1', 'm4', 'm5'], levels: 1, soft: 0.8 }, car5: { mats: ['paint', 'glass', 'm4'], levels: 2, soft: 0.8 },
+  car4: { mats: ['paint', 'glass', 'm1', 'm4', 'm5'], levels: 1, soft: 0.8, calm: 4 }, car5: { mats: ['paint', 'glass', 'm4'], levels: 2, soft: 0.8, calm: 4 },
 };
 
 /** Делит треугольники и выгибает рёбра по нормалям. Меняет геометрию модели один раз при загрузке. */
@@ -50,6 +50,18 @@ export function smoothBody(model: THREE.Object3D, id: string, levels: number) {
     return Math.hypot(s[0], s[1], s[2]) > 1e-6 ? norm(s) : t.n[j];
   }));
   tris.forEach((t, i) => (t.n = fresh[i]));
+  if (cfg.calm) { // углы треугольников с общей нормалью собираем в узлы и тянем каждый узел к соседям; через кромки не тянем
+    const node: number[][] = [], N0: number[][] = [], at0: number[] = [], near: number[][] = [], wide: number[][] = [], edge = new Map<number, number>();
+    const of = tris.map((t) => (t.mat !== 'paint' ? null : t.p.map((p, j) => { const l = (node[p] ??= []); let k = l.find((q) => dot(N0[q], t.n[j]) > 0.9999); if (k === undefined) { k = N0.push(t.n[j]) - 1; at0.push(p); near.push([]); wide.push([]); l.push(k); } return k; })));
+    const link = (a: number, b: number, least: number) => { const p = at0[a] * 3, q = at0[b] * 3, w = 1 / Math.max(least, Math.hypot(P[p] - P[q], P[p + 1] - P[q + 1], P[p + 2] - P[q + 2])); near[a].push(b); wide[a].push(w); };
+    for (const o of of) if (o) for (let j = 0; j < 3; j++) { const a = o[j], b = o[(j + 1) % 3], e = a < b ? a * 4194304 + b : b * 4194304 + a; link(a, b, 0.02); link(b, a, 0.02); edge.set(e, (edge.get(e) ?? 0) + 1); }
+    const rim = new Uint8Array(N0.length); for (const [e, c] of edge) if (c === 1) rim[Math.floor(e / 4194304)] = rim[e % 4194304] = 1; // 1 — край листа, 2 — у края есть сосед через щель
+    const box = new Map<number, number[]>(), S5 = 0.05, spot = (a: number, i: number, j: number, k: number) => cell(Math.floor(P[at0[a] * 3] / S5) + i, Math.floor(P[at0[a] * 3 + 1] / S5) + j, Math.floor(P[at0[a] * 3 + 2] / S5) + k);
+    for (let a = 0; a < rim.length; a++) if (rim[a]) { const k = spot(a, 0, 0, 0), l = box.get(k); if (l) l.push(a); else box.set(k, [a]); }
+    for (let a = 0; a < rim.length; a++) if (rim[a]) for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) for (const b of box.get(spot(a, i, j, k)) ?? []) if (b !== a && dot(N0[a], N0[b]) > 0.8) { const p = at0[a] * 3, q = at0[b] * 3; if (Math.hypot(P[p] - P[q], P[p + 1] - P[q + 1], P[p + 2] - P[q + 2]) < 0.045) { link(a, b, 0.006); rim[a] = 2; } } // крыло и дверь по обе стороны щели тоже соседи, иначе блик на стыке ломается
+    let cur = N0; for (let it = 0; it < cfg.calm; it++) { const last = cur; cur = last.map((n, a) => { let x = 0, y = 0, z = 0, W = 0; const l = near[a], w = wide[a]; for (let i = 0; i < l.length; i++) { const m = last[l[i]], k = w[i] * Math.max(0, (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] - 0.82) / 0.18); W += k; x += m[0] * k; y += m[1] * k; z += m[2] * k; } if (!W) return n; const f = [0.6, 0.15, 0.5][rim[a]], g = f / W, h = 1 - f; return norm([n[0] * h + x * g, n[1] * h + y * g, n[2] * h + z * g]); }); }
+    tris.forEach((t, i) => { const o = of[i]; if (o) t.n = o.map((k) => cur[k]); });
+  }
 
   for (let lv = 0; lv < levels; lv++) {
     interface Edge { a: number; b: number; na: number[]; nb: number[]; count: number; ok: boolean; mid: number }
@@ -118,7 +130,7 @@ const inject = (m: THREE.Material, key: string, f: (s: { vertexShader: string; f
 const after = (s: string, chunk: string, code: string) => s.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
 const VW = (s: { vertexShader: string; fragmentShader: string }) => { s.vertexShader = 'varying vec3 vW;\n' + after(s.vertexShader, 'project_vertex', 'vW = (modelMatrix * vec4(transformed, 1.)).xyz;'); s.fragmentShader = 'varying vec3 vW;\n' + s.fragmentShader; };
 
-export interface PaintFx { uFin: { value: number }; uVin: { value: THREE.Texture | null }; uOn: { value: number }; uHalf: { value: number } }
+export interface PaintFx { uFin: { value: number }; uVin: { value: THREE.Texture | null }; uOn: { value: number }; uHalf: { value: number }; /** наклон рисунка: насколько он уходит назад на каждый метр вверх, одинаково на бортах и сверху; второе число — докуда к носу он действует */ uCut: { value: THREE.Vector2 } }
 /** Отделка краски: номер для шейдера, шероховатость, лак, металл, отражения */
 export const PAINTS: Record<string, { n: number; rough: number; coat: number; cr: number; metal: number; env: number }> = {
   '': { n: 0, rough: 0.6, coat: 1, cr: 0.05, metal: -1, env: 0.72 }, metal: { n: 1, rough: 0.34, coat: 1, cr: 0.04, metal: 0.75, env: 1.1 }, pearl: { n: 2, rough: 0.4, coat: 1, cr: 0.03, metal: 0.45, env: 1 },
@@ -129,10 +141,10 @@ const CP = (s: { vertexShader: string; fragmentShader: string }) => { s.vertexSh
 /** Краска: темнеет к краям, лак с отражением, лёгкая дорожная пыль понизу, наклейки под лаком. Блик ограничен, иначе он засвечивает кадр */
 export function paintMat(name: string) {
   const p = new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.05, specularIntensity: 0.05 }); p.name = name;
-  const u: PaintFx = { uFin: { value: 0 }, uVin: { value: null }, uOn: { value: 0 }, uHalf: { value: 2.5 } }; p.userData.fx = u;
+  const u: PaintFx = { uFin: { value: 0 }, uVin: { value: null }, uOn: { value: 0 }, uHalf: { value: 2.5 }, uCut: { value: new THREE.Vector2(0, 9) } }; p.userData.fx = u;
   p.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u); VW(s); CP(s);
-    s.fragmentShader = 'uniform float uFin, uOn, uHalf; uniform sampler2D uVin;\nfloat h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n' + after(s.fragmentShader, 'normal_fragment_maps', `float nv = saturate(abs(dot(normal, normalize(vViewPosition)))); vec3 bc = diffuseColor.rgb;
+    s.fragmentShader = 'uniform float uFin, uOn, uHalf; uniform vec2 uCut; uniform sampler2D uVin;\nfloat h31(vec3 p){ p = fract(p * .1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }\n' + after(s.fragmentShader, 'normal_fragment_maps', `float nv = saturate(abs(dot(normal, normalize(vViewPosition)))); vec3 bc = diffuseColor.rgb;
       if (uFin > .5 && uFin < 2.5) { vec3 q = vCP * 420.; float fd = 1. - smoothstep(.25, 1.1, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z)))); float fl = h31(floor(q)); bc *= mix(1.35, .75 + fl * 1.5, fd); if (uFin > 1.5) bc += (vec3(.5, .55, .62) * .22 + .5 * bc) * pow(1. - nv, 1.6) + vec3(.02, .03, .06) * fd * fl; }
       if (uFin > 6.5) { vec3 q = vCP * 360.; float fd = 1. - smoothstep(.25, 1.1, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z))));
         if (uFin < 7.5) { float fl = h31(floor(q)); vec3 deep = bc * bc * .55 + bc * .12; bc = mix(deep, bc * 1.7 + bc * bc * .8, pow(nv, 1.7)); bc *= 1. + fd * (fl * fl * 1.5 - .5); } // прозрачный цвет поверх серебра: в лоб светится, к краям густой
@@ -146,7 +158,7 @@ export function paintMat(name: string) {
         #endif
       }
       if (uOn > .5) { // борта и верх берутся из разных полос картинки
-        float vz = clamp((uHalf - vCP.z) / (2. * uHalf), .001, .999); vec3 an = abs(normalize(vCN));
+        float vz = clamp((uHalf - vCP.z - (vCP.z < uCut.y ? uCut.x * (vCP.y - 1.) : 0.)) / (2. * uHalf), .001, .999); vec3 an = abs(normalize(vCN));
         float tz = vz, dn = (1. - vCP.y) / (2. * uHalf); if (uOn > 1.5 && an.z > .7) tz = clamp(vCN.z > 0. ? abs(vz - dn) : 1. - abs(1. - vz - dn), .001, .999); // узор на бамперах идёт дальше, а не вытягивается
         vec4 vs = texture2D(uVin, vec2(vz, 1. - (340. * (1. - clamp(vCP.y / 1.5, .005, .995)) + (vCP.x < 0. ? 340. : 0.)) / 1024.)), vt = texture2D(uVin, vec2(tz, 1. - (680. + 344. * (.5 + clamp(vCP.x / 2.1, -.495, .495))) / 1024.));
         vec4 vd = an.x > .66 ? vs : vt; vec3 vc = pow(vd.rgb, vec3(1.3)) * .5; bc = mix(bc, vc, vd.a); if (uFin > 3.5 && uFin != 6.) metalnessFactor = mix(metalnessFactor, .1, vd.a), roughnessFactor = mix(roughnessFactor, .45, vd.a);

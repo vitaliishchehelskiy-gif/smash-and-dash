@@ -23,6 +23,8 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   const band = (a: number, b: number) => { sides((g) => g.fillRect(a, 0, b - a, 1.5)); top((g) => g.fillRect(a, -1.05, b - a, 2.1)); };
   /** Номер на крыше или капоте: читается спереди */
   const topNum = (g: C, z: number, h: number, back = false) => { g.save(); g.translate(z, 0); g.rotate(back ? -Math.PI / 2 : Math.PI / 2); g.scale(-1, -1); text(g, digits, 0, 0, h, true); g.restore(); };
+  /** Наклон косых полос. Весь рисунок наклоняет шейдер вокруг высоты 1 м, поэтому борта, крыша и капот сходятся в одну линию (у «Дрифта» капот не наклонён); upright рисует на борту то, что должно стоять прямо, onTop — на высоте y */
+  const cut = { ring: 0.45, drift: 0.62, split: 0.52 }[kind] ?? 0, upright = (g: C, f: () => void) => { g.save(); g.transform(1, 0, -cut, 1, cut, 0); f(); g.restore(); }, onTop = (g: C, y: number, f: () => void) => { g.save(); g.translate(-cut * (y - 1), 0); f(); g.restore(); };
   g.fillStyle = color;
   if (kind === 'stripes') top((g) => { for (const q of [-1, 1]) { g.fillRect(0, q * 0.17 - 0.1, L, 0.2); g.fillRect(0, q * 0.3 - 0.008, L, 0.016); } });
   if (kind === 'offset') top((g) => { g.fillRect(0, 0.2, L, 0.24); g.fillRect(0, 0.13, L, 0.035); g.fillRect(0, 0.07, L, 0.014); });
@@ -63,7 +65,8 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   /* ---------- Громила ---------- */
   if (kind === 'bee') { band(4.4, 4.47); band(4.52, 4.86); band(4.91, 4.98); }
   if (kind === 'hockey') { // клюшка: тонкая ручка по плечу, крюк уходит на багажник
-    sides((g) => { poly(g, [0.42, 0.79, 3.9, 0.765, 4.47, 0.765, 4.66, 0.9, 4.66, 1.5, 4.3, 1.5, 4.3, 0.93, 4.2, 0.845, 3.9, 0.835, 0.42, 0.812]); poly(g, [0.5, 0.768, 3.9, 0.737, 4.5, 0.737, 4.72, 0.888, 4.72, 1.5, 4.703, 1.5, 4.703, 0.896, 4.492, 0.752, 3.9, 0.75, 0.5, 0.777]); });
+    const hook = (g: C, a: number, y0: number, y1: number, z: number, b: number, r: number) => { g.beginPath(); g.moveTo(a, y1); g.lineTo(3.7, y1 - 0.012); g.quadraticCurveTo(z - r, y1 - 0.012, z, 0.86); g.lineTo(z, 1.5); g.lineTo(b, 1.5); g.lineTo(b, 0.8); g.quadraticCurveTo(b - 0.06, y0, b - 0.32, y0); g.lineTo(3.7, y0); g.lineTo(a, y1 - 0.02); g.fill(); };
+    sides((g) => { hook(g, 0.42, 0.7, 0.79, 4.3, 4.66, 0.16); poly(g, [0.5, 0.752, 3.7, 0.676, 4.36, 0.676, 4.62, 0.7, 4.703, 0.79, 4.703, 1.5, 4.72, 1.5, 4.72, 0.785, 4.632, 0.686, 4.36, 0.662, 3.7, 0.662, 0.5, 0.744]); });
     top((g) => { g.fillRect(4.3, -1.05, 0.36, 2.1); g.fillRect(4.703, -1.05, 0.017, 2.1); });
   }
   if (kind === 'drag') { // перед другого цвета, край стекает к заднему колесу
@@ -77,10 +80,10 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
     sides((g) => col.forEach((c, i) => { const a = 0.034, b = 0.082, y = 0.605; P(g, c, 0, y + a * i, L, y + b * i, L, y + b * (i + 1) + 0.001, 0, y + a * (i + 1) + 0.001); }));
     top((g) => col.forEach((c, i) => { const a = 0.06, b = 0.17, k = i - 1.5; P(g, c, 0, a * k, L, b * k, L, b * (k + 1) + 0.001, 0, a * (k + 1) + 0.001); }));
   }
-  if (kind === 'drift') { // корма цветная, вперёд уходят косые ленты
-    const cut = (g: C, a: number, b: number, col: string) => P(g, col, a - 0.42, 0, b - 0.42, 0, b + 0.42, 1.2, b + 0.42, 1.5, a + 0.42, 1.5, a + 0.42, 1.2);
-    sides((g, flip) => { cut(g, 2.86, 5.4, color); cut(g, 2.66, 2.8, color); cut(g, 2.52, 2.58, light); g.fillStyle = color; text(g, 'DRIFT', 1.72, 0.725, 0.17, flip, 0.22); });
-    top((g) => { const v = (a: number, b: number, col: string, d: number, w: number) => { for (const q of [-1, 1]) P(g, col, a, 0, b, 0, b - d * w, q * w, a - d * w, q * w); }; g.fillStyle = color; g.fillRect(3.4, -1.05, 1, 2.1); for (const [z, w] of [[0.34, 0.5], [2.02, 0.56]]) { v(z, z + 0.05, light, -0.45, w); v(z + 0.1, z + 0.22, color, -0.45, w); v(z + 0.27, z + 0.52, color, -0.45, w); } });
+  if (kind === 'drift') { // корма цветная, перед ней косые ленты через борта и крышу
+    g.fillStyle = light; band(2.72, 2.78); g.fillStyle = color; band(2.86, 3.0); band(3.06, 6);
+    sides((g, flip) => upright(g, () => { g.fillStyle = color; text(g, 'DRIFT', 1.72, 0.725, 0.17, flip, 0.22); }));
+    top((g) => { const v = (y: number, a: number, b: number, col: string, d: number, w: number) => onTop(g, y, () => { for (const q of [-1, 1]) P(g, col, a, 0, b, 0, b - d * w, q * w, a - d * w, q * w); }); for (const [y, z, w] of [[1, 0.34, 0.5], [1.34, 1.98, 0.5]]) { v(y, z, z + 0.05, light, -0.45, w); v(y, z + 0.1, z + 0.22, color, -0.45, w); v(y, z + 0.27, z + 0.52, color, -0.45, w); } });
   }
   /* ---------- Оса ---------- */
   if (kind === 'hive') { // соты: у кормы крупные, к носу тают
@@ -91,19 +94,18 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
   if (kind === 'wasp') { // жало: полосатое брюшко сзади, остриё на переднем крыле
     sides((g) => { const y = 0.57, W = (x: number) => 0.012 + 0.15 * Math.min(1, Math.max(0, (x - 1.0) / 2.5)) ** 1.5, seg = (a: number, b: number, col: string) => { const p: number[] = [], n = 14; for (let i = 0; i <= n; i++) { const x = a + ((b - a) * i) / n; p.push(x + W(x) * 0.6, y + W(x)); } for (let i = n; i >= 0; i--) { const x = a + ((b - a) * i) / n; p.push(x - W(x) * 0.9, y - W(x)); } P(g, col, ...p); };
       P(g, color, 0.62, y, 1.0, y + 0.014, 1.0, y - 0.014); seg(0.98, 1.95, color); [[1.99, 0.3], [2.35, 0.3], [2.71, 0.3], [3.07, 0.3], [3.43, 1.2]].forEach(([a, w], i) => seg(a, a + w, i % 2 ? color : dark)); });
-    top((g) => { const v = (a: number, w: number, h: number, col: string) => { for (const q of [-1, 1]) P(g, col, a, 0, a + w, 0, a + w + h * 0.45, q * h, a + h * 0.45, q * h); }; P(g, color, 0.1, 0, 1.3, -0.05, 1.3, 0.05); [0, 1, 2, 3, 4].forEach((i) => v(1.86 + i * 0.36, 0.3, 0.13 + i * 0.13, i % 2 ? dark : color)); });
+    top((g) => { const v = (a: number, w: number, h: number, col: string) => { for (const q of [-1, 1]) P(g, col, a, 0, a + w, 0, a + w + h * 0.45, q * h, a + h * 0.45, q * h); }; P(g, color, 0.1, 0, 1.3, -0.05, 1.3, 0.05); [0, 1, 2, 3].forEach((i) => v(1.86 + i * 0.36, 0.3, 0.14 + i * 0.11, i % 2 ? dark : color)); });
   }
   if (kind === 'ring') { // кольцевая гонка: косые блоки спереди и сзади, клетка по порогу, номер на двери и крыше
-    const slab = (g: C, a: number, b: number, col: string, k = 0.45) => P(g, col, a, 0, b, 0, b + 1.5 * k, 1.5, a + 1.5 * k, 1.5), n = 0.062;
-    sides((g, flip) => { slab(g, -1, 0.92, color); slab(g, 0.97, 1.02, dark); slab(g, 3.02, 6, color); slab(g, 2.9, 2.96, dark); for (let i = 17; i < 48; i++) for (let k = 0; k < 2; k++) { g.fillStyle = (i + k) % 2 ? color : dark; g.fillRect(i * n, 0.16 + k * n, n + 0.001, n); }
-      const z = dz + 0.02, y = 0.55, r = 0.205; g.fillStyle = dark; g.beginPath(); g.roundRect(z - r * 1.2 - 0.014, y - r - 0.014, r * 2.4 + 0.028, r * 2 + 0.028, 0.05); g.fill(); g.fillStyle = '#f4f4f4'; g.beginPath(); g.roundRect(z - r * 1.2, y - r, r * 2.4, r * 2, 0.04); g.fill(); g.fillStyle = '#101114'; text(g, digits, z, y, digits.length > 2 ? 0.18 : 0.24, flip); });
-    top((g) => { const v = (a: number, b: number, d: number, col: string) => { for (const q of [-1, 1]) P(g, col, a, 0, b, 0, b + d, q * 1.05, a + d, q * 1.05); }; v(-1, 0.62, 0.62, color); v(0.67, 0.72, 0.62, dark); g.fillStyle = color; g.fillRect(3.42, -1.05, 1.2, 2.1); g.fillStyle = dark; g.fillRect(3.32, -1.05, 0.055, 2.1); g.fillStyle = '#f4f4f4'; g.beginPath(); g.roundRect(2.28, -0.36, 0.6, 0.72, 0.06); g.fill(); g.fillStyle = '#101114'; topNum(g, 2.58, digits.length > 2 ? 0.27 : 0.38); });
+    const n = 0.062;
+    band(-1, 1.31); band(3.43, 6); g.fillStyle = dark; band(1.37, 1.425); band(3.315, 3.37);
+    sides((g, flip) => upright(g, () => { for (let i = 17; i < 48; i++) for (let k = 0; k < 2; k++) { g.fillStyle = (i + k) % 2 ? color : dark; g.fillRect(i * n, 0.16 + k * n, n + 0.001, n); }
+      const z = dz + 0.02, y = 0.55, r = 0.205; g.fillStyle = dark; g.beginPath(); g.roundRect(z - r * 1.2 - 0.014, y - r - 0.014, r * 2.4 + 0.028, r * 2 + 0.028, 0.05); g.fill(); g.fillStyle = '#f4f4f4'; g.beginPath(); g.roundRect(z - r * 1.2, y - r, r * 2.4, r * 2, 0.04); g.fill(); g.fillStyle = '#101114'; text(g, digits, z, y, digits.length > 2 ? 0.18 : 0.24, flip); }));
+    top((g) => onTop(g, 1.37, () => { g.fillStyle = '#f4f4f4'; g.beginPath(); g.roundRect(2.28, -0.36, 0.6, 0.72, 0.06); g.fill(); g.fillStyle = '#101114'; topNum(g, 2.58, digits.length > 2 ? 0.27 : 0.38); }));
   }
   /* ---------- Барон ---------- */
   if (kind === 'split') { // одна косая линия через борт и крышу
-    const k = 0.52, X = (y: number) => 2.34 + y * k, line = (g: C, a: number, b: number) => poly(g, [X(0) + a, 0, X(0) + b, 0, X(1.5) + b, 1.5, X(1.5) + a, 1.5]), roof = X(1.33), belt = X(0.97);
-    sides((g) => { line(g, 0, 5); line(g, -0.1, -0.045); line(g, -0.17, -0.145); });
-    top((g) => { for (const [a, b] of [[0, 5], [-0.1, -0.045], [-0.17, -0.145]]) { g.fillRect(roof + a, -0.7, b - a, 1.4); for (const q of [-1.05, 0.7]) g.fillRect(belt + a, q, b - a, 0.35); } });
+    band(2.86, 6); band(2.76, 2.815); band(2.69, 2.715);
   }
   if (kind === 'proto') { // плёнка, под которой прячут опытные машины: завитки двух цветов
     const other = pale ? '#17181b' : '#eceef0', curls = (g: C, a: number, b: number, n: number) => { g.fillStyle = other; g.fillRect(0, a, L, b - a); for (let i = 0; i < n; i++) { const x = R() * L, y = a + R() * (b - a), r = 0.055 + R() * 0.075, w = 0.0185; for (let q = r, k = 0; q > 0.004; q -= w, k++) { g.fillStyle = k % 2 ? other : color; g.beginPath(); g.ellipse(x, y, q, q, 0, 0, 7); g.fill(); } } };
@@ -128,5 +130,5 @@ export function vinyl(def: CarDef, kind: string, color: string, digits: string):
     sides((g, flip) => { wave(g, color, -1.6, -0.075); wave(g, light, -0.05, 0.0); wave(g, dark, 0.025, 0.05); const z = 1.95, y = 0.62, r = 0.17; g.fillStyle = '#101114'; g.fillRect(z - r * 1.35, y - r, r * 2.7, r * 2); g.fillStyle = '#f4f4f4'; text(g, digits, z, y, digits.length > 2 ? 0.17 : 0.22, flip); });
     top((g) => { const strip = (a: number, b: number, col: string) => { g.fillStyle = col; g.fillRect(0, a, L, b - a); }; for (const q of [-1, 1]) { const S = (a: number, b: number, col: string) => (q > 0 ? strip(a, b, col) : strip(-b, -a, col)); S(0.3, 0.52, color); S(0.545, 0.595, light); S(0.62, 0.645, dark); } g.fillStyle = '#101114'; g.fillRect(0.62, -0.26, 0.4, 0.52); g.fillStyle = '#f4f4f4'; topNum(g, 0.82, digits.length > 2 ? 0.21 : 0.28); });
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(c); t.userData.cut = [cut, kind === 'drift' ? 0.95 : 9]; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
