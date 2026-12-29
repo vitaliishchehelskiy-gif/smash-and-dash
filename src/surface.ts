@@ -40,17 +40,19 @@ export const turfTex = () => ({ tMeadow: photo('meadow', '#7a6a2a'), tDirt: phot
 export const grassMap = () => photo('grass', '#45492f');
 
 /** land — трасса за городом: без люка и заплат, у края пыль вместо уличной грязи */
+/** Асфальт низкой графики: без бликов неба он темнее, чем на высокой, поэтому подсвечен и чуть холоднее */
+export const PALE = new THREE.Color(1.22, 1.3, 1.42);
 export function roadTexture(land = false) {
   const r = makeRng(5);
   return canvas(1024, 1024, (c) => { // 14 м в ширину, 12 м в длину
-    c.fillStyle = '#4b4b4c'; c.fillRect(0, 0, 1024, 1024);
-    const [n, k] = dust(70000); for (let i = 0; i < n; i++) { const v = 40 + r() * 110; c.fillStyle = `rgba(${v},${v},${v * 0.97},${0.15 + r() * 0.3})`; c.fillRect(r() * 1024, r() * 1024, 1.6 * k, 1.3 * k); } // щебень
-    for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 150 + r() * 700, q = 60 + r() * 150, g = c.createRadialGradient(x, y, 0, x, y, q), v = r() < 0.5 ? 30 : 130; g.addColorStop(0, `rgba(${v},${v},${v},.16)`); g.addColorStop(1, `rgba(${v},${v},${v},0)`); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }
+    c.fillStyle = '#505358'; c.fillRect(0, 0, 1024, 1024); // чуть холоднее серого: под тёплым солнцем выходит ровный серый, а не бурый
+    const [n, k] = dust(70000); for (let i = 0; i < n; i++) { const v = 46 + r() * (k > 1 ? 78 : 104); c.fillStyle = `rgba(${v * 0.97},${v},${v * 1.03},${0.15 + r() * 0.3})`; c.fillRect(r() * 1024, r() * 1024, 1.6 * k, 1.3 * k); } // щебень
+    for (let i = 0; i < 26; i++) { const x = r() * 1024, y = 150 + r() * 700, q = 60 + r() * 150, g = c.createRadialGradient(x, y, 0, x, y, q), v = r() < 0.5 ? 30 : 130; g.addColorStop(0, `rgba(${v},${v},${v * 1.03},.11)`); g.addColorStop(1, `rgba(${v},${v},${v},0)`); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); }
     if (!land) for (const [x, y, w, h] of [[60, 560, 120, 240], [590, 420, 130, 170]]) { c.fillStyle = 'rgba(38,39,43,.3)'; c.fillRect(x, y, w, h); c.strokeStyle = 'rgba(25,25,28,.45)'; c.lineWidth = 3; c.strokeRect(x, y, w, h); }
     if (!land) { c.fillStyle = '#3b3c40'; c.beginPath(); c.arc(384, 700, 27, 0, 7); c.fill(); c.strokeStyle = '#26272a'; c.lineWidth = 4; c.stroke(); }
     for (let l = 0; l < 4; l++) for (const o of [0.3, 0.7]) { const x = (l + o) * 256, g = c.createLinearGradient(x - 45, 0, x + 45, 0); g.addColorStop(0, 'rgba(30,32,38,0)'); g.addColorStop(0.5, 'rgba(30,32,38,.28)'); g.addColorStop(1, 'rgba(30,32,38,0)'); c.fillStyle = g; c.fillRect(x - 45, 0, 90, 1024); }
     noise(c, 1024, 1024, 5000, 0.08, r);
-    for (let i = 0; i < 14; i++) { const x = (Math.floor(r() * 4) + 0.5) * 256 + (r() - 0.5) * 30, y = 60 + r() * 880, q = 8 + r() * 22, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, 'rgba(12,12,14,.4)'); g.addColorStop(1, 'rgba(12,12,14,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); } // масло
+    for (let i = 0; i < 14; i++) { const x = (Math.floor(r() * 4) + 0.5) * 256 + (r() - 0.5) * 30, y = 60 + r() * 880, q = 8 + r() * 22, g = c.createRadialGradient(x, y, 0, x, y, q); g.addColorStop(0, 'rgba(12,12,14,.26)'); g.addColorStop(1, 'rgba(12,12,14,0)'); c.fillStyle = g; c.fillRect(x - q, y - q, q * 2, q * 2); } // масло
     c.strokeStyle = 'rgba(25,26,30,.5)'; c.lineWidth = 2;
     for (let i = 0; i < 5; i++) { let x = r() * 1024, y = r() * 700; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 9; k++) c.lineTo((x += (r() - 0.5) * 60), (y += r() * 32)); c.stroke(); }
     c.fillStyle = '#c9c8c2'; for (const l of [1, 2, 3]) c.fillRect(l * 256 - 5, 0, 10, 340);

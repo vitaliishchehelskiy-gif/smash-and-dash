@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { wind } from './city.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
+import { canvas } from './surface.ts';
 import { photo } from './tex.ts';
 
 // Деревья: вблизи настоящие ветки с карточками листвы, вдали — готовые снимки дерева на плоскостях.
@@ -96,3 +97,9 @@ export const woods = () => (mats ??= {
   far: foliage({ map: photo('trees', '#3f5a26'), vertexColors: false, color: new THREE.Color(1.3, 1.25, 1.2) }, 'transformed.x += sin(uT*.9 + ph)*.012*position.y;', 'float id = floor(fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233)))*43758.5453)*4.); vMapUv += vec2(mod(id, 2.)*.25, -.5*floor(id*.5));', 2),
   firs: foliage({ map: photo('trees', '#3f5a26'), vertexColors: false, color: new THREE.Color(1.2, 1.2, 1.2) }, 'transformed.x += sin(uT*.9 + ph)*.012*position.y;', 'vMapUv.x += .25*step(.5, fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233)))*43758.5453));', 1),
 });
+
+/** Тень кроны на земле для низкой графики */
+export function crownShade() {
+  const r = makeRng(12), t = canvas(128, 128, (c) => { c.clearRect(0, 0, 128, 128); for (let i = 0; i < 150; i++) { const a = r() * 6.283, d = Math.sqrt(r()) * 50, q = 5 + r() * 8; c.fillStyle = `rgba(255,255,255,${0.22 + r() * 0.25})`; c.beginPath(); c.ellipse(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, q, q * 0.6, r() * 3, 0, 7); c.fill(); } }, false);
+  return new THREE.MeshBasicMaterial({ map: t, color: 0x0a0e18, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+}

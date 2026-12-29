@@ -7,15 +7,22 @@ import type { Road } from './road.ts';
 import { Country } from './country.ts';
 import { Mountain } from './mountain.ts';
 import { Drift } from './drift.ts';
-import { asphaltN, asphaltR, canvas, data, extend, grassMap, gray, noise, normalMap, roadTexture, type Patch, type Slot } from './surface.ts';
+import { asphaltN, asphaltR, canvas, data, extend, grassMap, gray, noise, PALE, normalMap, roadTexture, type Patch, type Slot } from './surface.ts';
 import { facadeExtras, Life, paintGeo, props } from './city.ts';
 import { photo } from './tex.ts';
 import { dust, later } from './tier.ts';
-import { broadleaf, woods } from './trees.ts';
+import { broadleaf, crownShade, woods } from './trees.ts';
 
 const CH = 40, N = 11, ROWS = 11; // длина куска дороги, число кусков, рядов вершин в куске
-const HAZE = new THREE.Color(0xadbdcd);
-export const SUN = new THREE.Vector3(0.25, 0.6, 0.76).normalize();
+/** Время суток у каждой карты своё. sun — откуда светит, если ехать прямо (z — сзади, x — справа); low и high — небо у горизонта и над головой; cloud — оттенок облаков; hemi — свет от неба и от земли */
+interface Mood { sun: THREE.Vector3; light: number; power: number; haze: THREE.Color; low: THREE.Vector3; high: THREE.Vector3; cloud: THREE.Vector3; hemi: [number, number] }
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), mood = (sun: THREE.Vector3, light: number, power: number, haze: number, low: THREE.Vector3, high: THREE.Vector3, cloud: THREE.Vector3, hemi: [number, number]): Mood => ({ sun: sun.normalize(), light, power, haze: new THREE.Color(haze), low, high, cloud, hemi });
+const DAY = new THREE.Color(0xfff2e0), MOODS: Mood[] = [
+  mood(V(0.26, 0.6, 0.76), 0xffcd94, 6.4, 0xcdbfb0, V(0.2, 0.33, 0.56), V(0.05, 0.14, 0.4), V(1.1, 1, 0.9), [0xcfd6e6, 0x8f7a66]), // город: тёплый вечер
+  mood(V(0.74, 0.44, 0.52), 0xffc078, 7, 0xd3c2a8, V(0.2, 0.34, 0.56), V(0.05, 0.15, 0.4), V(1.12, 1, 0.87), [0xc6d4ea, 0x857550]), // поля: солнце низко, длинные тени деревьев
+  mood(V(0.62, 0.52, 0.6), 0xffd9ac, 6.4, 0xb4c3d3, V(0.16, 0.34, 0.66), V(0.035, 0.14, 0.46), V(1.04, 1, 0.97), [0xc4d8f2, 0x7d766b]), // горы: ясное утро
+  mood(V(0.45, 0.5, 0.74), 0xffd29c, 6.4, 0xb9c2cb, V(0.17, 0.34, 0.63), V(0.045, 0.145, 0.44), V(1.07, 1, 0.93), [0xc4d8f2, 0x77735c]), // трасса: день к вечеру
+];
 
 function walkTexture() {
   const r = makeRng(9);
@@ -90,31 +97,35 @@ const wallPatch: Patch = [
   ['lights_physical_fragment', 'material.specularColor = mix(material.specularColor, vec3(.3), gl); material.specularColorBlended = mix(material.specularColorBlended, vec3(.3), gl); material.diffuseContribution *= mix(1., .62, gl);'],
   ['aomap_fragment', CANYON]];
 const roadPatch: Patch = [
-  ['map_fragment', `float m1 = ns(vW.xz * .11), m2 = ns(vW.xz * .55 + 9.), wet = smoothstep(.6, .72, m1 * .72 + m2 * .28 + ns(vW.xz * 2.3) * .06);
-    diffuseColor.rgb *= mix(.74, 1.12, m2 * .5 + ns(vW.xz * .045 + 4.) * .5) * mix(1., .5, wet);`],
+  // Лужица — редкая, с рваным чётким краем, вокруг неё асфальт тёмный от сырости
+  ['map_fragment', `float m1 = ns(vW.xz * .13 + 31.), m2 = ns(vW.xz * .55 + 9.), pd = m1 * .7 + m2 * .3 + ns(vW.xz * 2.3) * .05 + ns(vW.xz * 7.) * .02, wet = smoothstep(.765, .785, pd);
+    diffuseColor.rgb *= mix(.8, 1.12, m2 * .5 + ns(vW.xz * .045 + 4.) * .5) * mix(1., .62, smoothstep(.71, .77, pd)) * mix(1., .6, wet);`],
   ['roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor * mix(.82, 1.05, m2), .07, wet);'],
   ['normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));'],
   ['aomap_fragment', 'reflectedLight.indirectDiffuse *= .82;']];
-/** Для среднего качества: один узор вместо пяти */
+/** Для среднего качества: один узор вместо шести, без луж */
 const roadLite: Patch = [
-  ['map_fragment', 'float m1 = ns(vW.xz * .13), wet = smoothstep(.66, .74, m1); diffuseColor.rgb *= mix(.78, 1.08, m1) * mix(1., .5, wet);'],
-  ['roughnessmap_fragment', 'roughnessFactor = mix(roughnessFactor, .09, wet);'],
-  ['normal_fragment_maps', 'normal = normalize(mix(normal, nonPerturbedNormal, wet * .96));'], roadPatch[3]];
+  ['map_fragment', 'diffuseColor.rgb *= mix(.82, 1.1, ns(vW.xz * .13));'], roadPatch[3]];
 const walkPatch: Patch = [['map_fragment', 'diffuseColor.rgb *= mix(.62, .98, ns(vW.xz * .21) * .6 + ns(vW.xz * 1.1) * .4);'], ['aomap_fragment', 'reflectedLight.indirectDiffuse *= .8;']];
 
+// Низкая графика — без карты теней, поэтому тень домов на улице посчитана прямо в асфальте: правая сторона в тени, край ступеньками по домам, наискосок по солнцу
+const DIM = 'vec3(.4, .45, .56)';
+const roadShade: Patch = [['map_fragment', `float sd = vMapUv.x * 14. - 7., id = floor((vMapUv.y * 12. - (13. - sd) * 2.9) / 20.), se = 2.8 + 4.4 * hs(vec2(id, 5.)); diffuseColor.rgb *= mix(vec3(1.), ${DIM}, smoothstep(se - .16, se + .16, sd));`]];
+const walkShade: Patch = [['map_fragment', `diffuseColor.rgb *= mix(vec3(1.), ${DIM}, step(6., vMapUv.x));`]]; // у правого тротуара рисунок сдвинут на целые плитки, по этому его и узнаём
 /** Небо рисуется один раз в текстуру: фон и отражения на кузове. rich — с отражениями, без них картинка вчетверо меньше. land — за городом: на горизонте холмы, в отражениях нет домов. land = 2 — снежные горы */
 export function makeSky(renderer: THREE.WebGLRenderer, land = 0, rich = true) {
+  const M = MOODS[land];
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: SUN }, haze: { value: HAZE }, city: { value: 0 }, soft: { value: 0 }, near: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: M.sun }, haze: { value: M.haze }, low: { value: M.low }, high: { value: M.high }, tint: { value: M.cloud }, city: { value: 0 }, soft: { value: 0 }, near: { value: 0 }, land: { value: land }, clouds: { value: photo('clouds', 'rgba(0,0,0,0)', false) }, ridge: { value: land ? photo(land > 1 ? 'peaks' : 'hills', 'rgba(0,0,0,0)', false) : null } },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `varying vec3 d; uniform vec3 sun, haze; uniform float city, land, soft, near; uniform sampler2D clouds, ridge;
+    fragmentShader: `varying vec3 d; uniform vec3 sun, haze, low, high, tint; uniform float city, land, soft, near; uniform sampler2D clouds, ridge;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float fbm(vec2 p){ float a=.5,s=0.; for(int i=0;i<6;i++){ s+=a*n(p); p=p*2.03+7.1; a*=.5; } return s; }
       void main(){ vec3 v=normalize(d); float y=max(v.y,0.);
-        vec3 c=mix(haze, mix(vec3(.17,.33,.62), vec3(.045,.145,.43), smoothstep(.1,.8,y)), pow(smoothstep(0.,.5,y),.55));
+        vec3 c=mix(haze, mix(low, high, smoothstep(.1,.8,y)), pow(smoothstep(0.,.5,y),.55));
         vec2 p=v.xz/(y+.2); p=vec2(p.x*.8+p.y*.6, (p.y*.8-p.x*.6)*.32); float ci=smoothstep(.5,.85,fbm(p*1.6+fbm(p*2.7)*.9))*smoothstep(.08,.35,y); c=mix(c, vec3(.86,.89,.95), ci*.3); // перистые
-        vec4 k=texture2D(clouds, vec2(atan(v.x,v.z)/6.2831853+.5, asin(clamp(y,0.,1.))/1.5707963)); c=mix(c, min(k.rgb*k.rgb*1.75,1.5)*mix(vec3(1.),vec3(1.16,1.05,.9),pow(max(dot(v,sun),0.),6.)), k.a*smoothstep(0.,.05,y)); // объёмные, сняты заранее
+        vec4 k=texture2D(clouds, vec2(atan(v.x,v.z)/6.2831853+.5, asin(clamp(y,0.,1.))/1.5707963)); c=mix(c, min(k.rgb*k.rgb*1.75,1.5)*tint*mix(vec3(1.),vec3(1.2,1.04,.84),pow(max(dot(v,sun),0.),4.)), k.a*smoothstep(0.,.05,y)); // объёмные, сняты заранее
         float s=max(dot(v,sun),0.); c+=vec3(1.,.78,.46)*(pow(s,900.)*9.+pow(s,60.)*.35+pow(s,7.)*.3);
         if(city>.5 && v.y>=0.){ float a=atan(v.x,v.z)*5.5, id=floor(a), top=(.1+.16*h(vec2(id,3.)))*mix(1.,3.1,smoothstep(.35,.8,abs(v.x))); if(y<top){ vec2 w=vec2(fract(a)*7., y*46.); float win=step(.35,fract(w.x))*step(.45,fract(w.y)); c=mix(mix(vec3(.30,.22,.18),vec3(.30,.31,.35),h(vec2(id,9.))), vec3(.5,.57,.64), win*.5)*mix(.32,.85,smoothstep(0.,.45,y)); } }
         if(land>.5){ float e=y>.99 ? 1. : asin(y)/(land>1.5 ? .3926991 : .1963495); if(e<.996){ vec4 m=texture2D(ridge, vec2(atan(v.x,v.z)/6.2831853+.5, max(e,.004))); c=mix(c, mix(haze, m.rgb*m.rgb*1.8, smoothstep(-.02,.22,e)*.45+.5), m.a); } } // горы или холмы на горизонте, тоже сняты заранее
@@ -166,7 +177,7 @@ export class World {
   inst: { kind: string; mesh: THREE.InstancedMesh }[] = [];
   private slots = new Map<number, Slot[]>();
   private f = { x: 0, z: 0, h: 0, k: 0 };
-  private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: () => THREE.Material; low: THREE.Material }[] = []; private floors = new Map<unknown, Floor>();
+  private fog!: THREE.Fog; private sun!: THREE.DirectionalLight; private hemi!: THREE.HemisphereLight; private swap: { mesh: THREE.Mesh; std: () => THREE.Material; low: THREE.Material }[] = []; private floors = new Map<unknown, Floor>();
   private dir = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
   private ground: THREE.Material[] = []; private grounds: (() => THREE.Material[])[] = [];
   private lands: (Country | Mountain | Drift | undefined)[] = []; private get land() { return this.lands[this.map]; } private map = 0; private q = 2; private makeLand!: (map: number) => Country | Mountain | Drift;
@@ -183,26 +194,27 @@ export class World {
     this.map = map; if (map && !this.land) { this.lands[map] = this.makeLand(map); if (map < 3) ready(this.land!.inst.filter((i) => !this.inst.includes(i))); this.land!.quality(this.q); if (this.land!.chunks.length) this.floors.set(this.land, new Floor(this.group, this.land!.chunks)); }
     const on = new Set((map ? this.land! : this).inst.map((i) => i.mesh)); for (const i of [...this.inst, ...this.lands.flatMap((l) => l?.inst ?? [])]) i.mesh.visible = on.has(i.mesh);
     for (const [l, f] of this.floors) f.mesh.visible = l === (map ? this.land : null); this.lands.forEach((l, i) => { for (const e of l?.extra ?? []) e.visible = i === map; });
-    this.hemi.groundColor.set(map === 2 ? 0x7d766b : map ? 0x77735c : 0x6b6258); this.hemi.color.set(map ? 0xc4d8f2 : 0xbfd0ea); this.first = -99;
+    const M = MOODS[map]; this.hemi.color.set(M.hemi[0]); this.hemi.groundColor.set(M.hemi[1]); this.fog.color.copy(M.haze); this.first = -99;
   }
   /** Карта теней едет за машиной с шагом в тексель, чтобы края не дрожали */
-  light(x: number, z: number, h: number) { // солнце держится почти за спиной и в поворотах, иначе дома закрывают всю улицу
+  light(x: number, z: number, h: number, garage = false) { // в гараже солнце светит машине в лицо и вдоль улицы, чтобы она не стояла в тени; в заезде солнце держится почти за спиной и в поворотах, иначе дома закрывают всю улицу
+    const M = MOODS[this.map]; this.sun.color.set(M.light); if (garage) this.sun.color.lerp(DAY, 0.5); this.sun.intensity = garage ? M.power * 0.85 : M.power; // в гараже свет белее: цвет краски виден как есть
     this.land?.follow(x, z); const f = 24, st = 92 / this.sun.shadow.mapSize.x;
     const t = this.sun.target.position.set(x + Math.sin(h) * f, 0, z - Math.cos(h) * f); t.x = Math.round(t.x / st / 8) * st * 8; t.z = Math.round(t.z / st / 8) * st * 8;
-    this.sun.position.copy(t).addScaledVector(this.dir.copy(SUN).applyAxisAngle(this.up, this.map === 3 ? 0 : -h), 95);
+    this.sun.position.copy(t).addScaledVector(this.dir.copy(M.sun).applyAxisAngle(this.up, (this.map === 3 ? 0 : -h) + (garage ? (this.map === 2 ? 1.6 : 3) : 0)), 95);
   }
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
-    scene.fog = new THREE.Fog(HAZE, 90, 370);
+    scene.fog = new THREE.Fog(MOODS[0].haze.getHex(), 90, 370); this.fog = scene.fog as THREE.Fog;
     this.hemi = new THREE.HemisphereLight(0xbfd0ea, 0x6b6258, 0.85); scene.add(this.hemi);
-    const sun = (this.sun = new THREE.DirectionalLight(0xffdcae, 5.4)); sun.position.copy(SUN); scene.add(sun, sun.target);
+    const sun = (this.sun = new THREE.DirectionalLight(MOODS[0].light, MOODS[0].power)); sun.position.copy(MOODS[0].sun); scene.add(sun, sun.target);
     const sc = sun.shadow.camera; sc.left = -46; sc.right = 46; sc.top = 46; sc.bottom = -46; sc.near = 1; sc.far = 190; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; sun.shadow.radius = 2;
 
     const map = roadTexture(), road = later(() => ({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.92, metalness: 0, envMapIntensity: 0.9 })), walk = { map: walkTexture(), roughness: 0.88, metalness: 0, envMapIntensity: 0.7 };
     // Материалы среднего и высокого качества создаются, только когда понадобятся: на слабом телефоне их карты рельефа заняли бы память зря
     this.grounds = [
-      later(() => [new THREE.MeshLambertMaterial({ map }), new THREE.MeshLambertMaterial({ map: walk.map, color: 0xd6d6d6 })]),
+      later(() => [extend(new THREE.MeshLambertMaterial({ map, color: PALE }), 'roadShade', roadShade), extend(new THREE.MeshLambertMaterial({ map: walk.map, color: 0xd2d8e0 }), 'walkShade', walkShade)]),
       later(() => [extend(new THREE.MeshStandardMaterial(road()), 'roadLite', roadLite), new THREE.MeshStandardMaterial({ ...walk, color: 0xd6d6d6 })]),
       later(() => [extend(new THREE.MeshStandardMaterial(road()), 'road', roadPatch), extend(new THREE.MeshStandardMaterial(walk), 'walk', walkPatch)])];
     this.ground = [...this.grounds[0](), new THREE.MeshLambertMaterial({ map: grassMap(), color: new THREE.Color(1.5, 1.8, 1.1) })];
@@ -232,6 +244,7 @@ export class World {
     const { trunk, crown } = broadleaf(3, 1), W = woods(), cr = makeRng(31);
     const lamp = mergeGeometries([paintGeo(new THREE.CylinderGeometry(0.08, 0.13, 8, 6).translate(0, 4, 0), 0x59626c), paintGeo(new THREE.BoxGeometry(2.6, 0.1, 0.1).translate(-1.2, 7.95, 0), 0x59626c), paintGeo(new THREE.BoxGeometry(0.8, 0.12, 0.3).translate(-2.4, 7.88, 0), 0xf4f0dd)])!;
     const single = (kind: string, g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, n); im.frustumCulled = false; im.castShadow = kind !== 'pole'; im.receiveShadow = kind !== 'sign'; this.group.add(im); this.inst.push({ kind, mesh: im }); };
+    { const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), crownShade(), 48); im.frustumCulled = false; this.group.add(im); this.inst.push({ kind: 'shade', mesh: im }); }
     single('tree', trunk, W.bark, N * 8); single('tree', crown, W.leaf, N * 8);
     const hedge: THREE.BufferGeometry[] = []; for (let i = 0; i < 26; i++) { const g = new THREE.PlaneGeometry(0.85, 0.85).rotateX(cr() * 3).rotateY(cr() * 6).translate((i / 25 - 0.5) * 2.3, 0.68 + cr() * 0.35, (cr() - 0.5) * 0.4), c = new Float32Array(12), n = g.attributes.normal; for (let v = 0; v < 4; v++) { const k = 0.35 + 0.8 * Math.max(0, Math.min(1, g.attributes.position.getY(v) - 0.3)), u = g.attributes.uv; u.setXY(v, u.getX(v) * 0.5, 0.5 + u.getY(v) * 0.5); c.set([k, k, k], v * 3); n.setXYZ(v, 0, 0.85, 0.5); } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); hedge.push(g); }
     single('hedge', mergeGeometries(hedge)!, W.leaf, 60);
@@ -242,7 +255,7 @@ export class World {
     const pole = new THREE.CylinderGeometry(0.05, 0.05, 1.2, 5).translate(0, 0.5, 0); single('pole', pole, new THREE.MeshLambertMaterial({ color: 0x777d85 }), N * 5);
     for (const p of props()) { const im = new THREE.InstancedMesh(p.geo, p.mat, p.n); im.frustumCulled = false; im.castShadow = !!p.shadow; im.receiveShadow = !(p.mat as THREE.MeshBasicMaterial).isMeshBasicMaterial; if (p.tint) im.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(im); this.inst.push({ kind: p.kind, mesh: im }); }
     this.life = new Life(this.group);
-    ready(this.inst); this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad.)$/.test(i.kind)); return map === 3 ? new Drift(this.group, { trunk, crown }) : map === 2 ? new Mountain(this.group, N + 3, shared) : new Country(this.group, N, { trunk, crown }, shared); };
+    ready(this.inst); this.makeLand = (map) => { const shared = this.inst.filter((i) => /^(sign|pole|ad.|shade)$/.test(i.kind)); return map === 3 ? new Drift(this.group, { trunk, crown }) : map === 2 ? new Mountain(this.group, N + 3, shared) : new Country(this.group, N, { trunk, crown }, shared); };
   }
 
   setRoad(road: Road, seed: number) { this.road = road; this.seed = seed; this.first = -99; this.slots.clear(); this.chunks.forEach((c) => (c.idx = -999)); for (const l of this.lands) l?.set(seed); this.life.reset(); }
@@ -263,7 +276,7 @@ export class World {
     const o = this.road.at(Math.max(0, idx * CH)), ox = o.x, oz = idx < 0 ? -idx * CH : o.z; mesh.position.set(ox, 0, oz);
     for (let r = 0; r < ROWS; r++) {
       const s = idx * CH + (r * CH) / (ROWS - 1), f = this.road.at(s, this.f), c = Math.cos(f.h), sn = Math.sin(f.h);
-      World.P.forEach(([d, y, tu], i) => { const k = r * M + i; p.setXYZ(k, f.x + c * d - ox, y, f.z + sn * d - oz); n.setXYZ(k, 0, 1, 0); u.setXY(k, tu * (Math.abs(d) >= 7 && i !== 6 && i !== 7 ? (i > 1 && i < 12 ? 0.5 : 2) : 1), i === 6 || i === 7 ? s / 12 : i > 1 && i < 12 ? s / 8 : s / 3); });
+      World.P.forEach(([d, y, tu], i) => { const k = r * M + i; p.setXYZ(k, f.x + c * d - ox, y, f.z + sn * d - oz); n.setXYZ(k, 0, 1, 0); u.setXY(k, (i > 7 && i < 12 ? 8 : 0) + tu * (Math.abs(d) >= 7 && i !== 6 && i !== 7 ? (i > 1 && i < 12 ? 0.5 : 2) : 1), i === 6 || i === 7 ? s / 12 : i > 1 && i < 12 ? s / 8 : s / 3); });
     }
     p.needsUpdate = n.needsUpdate = u.needsUpdate = true;
   }
@@ -314,9 +327,11 @@ export class World {
       const f = this.road.at(s0, this.f), n = (cnt[kind] = (cnt[kind] ?? -1) + 1);
       P.set(f.x + Math.cos(f.h) * d, 0.1 + y, f.z + Math.sin(f.h) * d); if (s0 < 0) P.z = -s0; q.setFromAxisAngle(up, -f.h + ry); S.setScalar(sc);
       if (to !== undefined) { const e = this.road.at(to, this.f), x = e.x + Math.cos(e.h) * d - P.x, z = e.z + Math.sin(e.h) * d - P.z; q.setFromAxisAngle(up, Math.atan2(x, z)); S.z = Math.hypot(x, z); }
-      m.compose(P, q, S);
-      const set = (kind: string, n: number) => { for (const i of by.get(kind) ?? []) if (n < i.instanceMatrix.count) { i.setMatrixAt(n, m); if (tint !== undefined && i.instanceColor) i.setColorAt(n, col.set(tint)); } };
-      set(kind, n); const also = ALSO[kind]; if (also) set(also, (cnt[also] = (cnt[also] ?? -1) + 1));
+      m.compose(P, q, S); const set = (kind: string, n: number) => { for (const i of by.get(kind) ?? []) if (n < i.instanceMatrix.count) { i.setMatrixAt(n, m); if (tint !== undefined && i.instanceColor) i.setColorAt(n, col.set(tint)); } }; set(kind, n);
+      if (this.q < 1 && y === 0 && /^(tree|birch|pine)$/.test(kind)) { // тень кроны: ложится туда же, куда легла бы настоящая
+        const u = MOODS[this.map].sun, a = -u.x / u.y, b = u.z / u.y, D = d + a * 4.4 * sc, w = kind === 'tree' ? 4.6 * sc : 3.2 * sc; if (this.map ? Math.abs(D) < 9 : d < 0) { const F = Math.cos(f.h), G = Math.sin(f.h), k = 4.4 * sc; P.set(f.x + F * (d + a * k) + G * b * k, this.map ? 0.03 : 0.18, f.z + G * (d + a * k) - F * b * k); q.setFromAxisAngle(up, Math.atan2(F * a + G * b, G * a - F * b)); S.set(w, 1, w + Math.hypot(a, b) * 3.4 * sc); m.compose(P, q, S); set('shade', (cnt.shade = (cnt.shade ?? -1) + 1)); }
+      }
+      const also = ALSO[kind]; if (also) set(also, (cnt[also] = (cnt[also] ?? -1) + 1));
     };
     for (let i = first; i < first + count; i++) {
       if (!this.slots.has(i)) this.slots.set(i, land ? land.plan(i) : this.plan(i));

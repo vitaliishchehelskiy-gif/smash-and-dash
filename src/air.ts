@@ -6,6 +6,13 @@ export const airCube: { value: THREE.Texture | null } = { value: null };
 /** Чёткое отражение для машин: небо вместе с деревьями или домами вокруг дороги */
 export const shineCube: { value: THREE.Texture | null } = { value: null };
 const C = THREE.ShaderChunk;
+// Цвет плёнки прямо в материалах, поэтому он есть на любой графике, даже там, где кадр не обрабатывается целиком: сочнее, света теплее, тени прохладнее, контраст мягкой волной.
+// Сама кривая — короткая замена ACES без двух матриц: считается быстрее
+C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
+	color *= toneMappingExposure * .86; color = saturate( color * ( 2.51 * color + .03 ) / ( color * ( 2.43 * color + .59 ) + .14 ) );
+	float l = dot( color, vec3( .2126, .7152, .0722 ) ); color = max( mix( vec3( l ), color, 1.05 ), 0. ) * mix( vec3( .96, .99, 1.05 ), vec3( 1.03, 1.005, .96 ), smoothstep( .02, .4, l ) );
+	vec3 s = sqrt( saturate( color ) ); s = mix( s, s * s * ( 3. - 2. * s ), .24 ); return s * s;
+}`);
 // Обычное отражение хранится размытым, и лак с хромом выглядят молочными. Гладкие детали машин берут его из чёткого куба
 C.envmap_physical_pars_fragment = C.envmap_physical_pars_fragment.replace('	vec3 getIBLRadiance(', `	#ifdef CRISP
 	uniform samplerCube shineCube;
@@ -30,6 +37,13 @@ C.fog_fragment = C.fog_fragment.replace('float fogFactor = smoothstep( fogNear, 
 	#endif
 	air = mix( fogColor, linearToOutputTexel( vec4( air, 1. ) ).rgb, smoothstep( .15, .9, fogFactor ) ); }
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, air, fogFactor );`);
+
+// Край тени: четыре точки ровной сеткой вместо пяти случайных. Нет ряби на границе, считается быстрее. У края карты теней тень сходит на нет, а не обрывается
+const SH = C.shadowmap_pars_fragment, from = SH.indexOf('// Use IGN to rotate sampling pattern per pixel'), to = SH.indexOf(') * 0.2;', from);
+if (from > 0 && to > 0) C.shadowmap_pars_fragment = SH.slice(0, from) + `vec4 o = vec4( radius, - radius ) * .5; vec2 edge = abs( shadowCoord.xy - .5 );
+				shadow = ( texture( shadowMap, vec3( shadowCoord.xy + o.xy, shadowCoord.z ) ) + texture( shadowMap, vec3( shadowCoord.xy + o.zy, shadowCoord.z ) ) +
+					texture( shadowMap, vec3( shadowCoord.xy + o.xw, shadowCoord.z ) ) + texture( shadowMap, vec3( shadowCoord.xy + o.zw, shadowCoord.z ) ) ) * .25;
+				shadow = mix( shadow, 1., smoothstep( .43, .5, max( edge.x, edge.y ) ) );` + SH.slice(to + 8);
 
 // Картинка неба нужна каждому материалу, в том числе со своими вставками в шейдер
 type Hook = THREE.Material['onBeforeCompile'];

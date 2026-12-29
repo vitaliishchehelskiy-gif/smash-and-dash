@@ -5,7 +5,7 @@ import { box, cyl, paintGeo, wind } from './city.ts';
 import { cross, house, railGeo, tufts, type Inst } from './country.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { asphaltN, asphaltR, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Patch, type Slot } from './surface.ts';
+import { PALE, asphaltN, asphaltR, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Patch, type Slot } from './surface.ts';
 import { later } from './tier.ts';
 import { photo } from './tex.ts';
 import { bush, foliage, spruce, woods } from './trees.ts';
@@ -61,7 +61,7 @@ export class Mountain {
 
   constructor(group: THREE.Group, n: number, shared: Inst[]) {
     const tRock = photo('rock', '#6b6a62'); this.land = extend(new THREE.MeshLambertMaterial({ map: grassMap() }), 'cliff', [['common', 'float rk = 0., steep = 0.;'], ...TURF, ...STONE, ['map_fragment', ROCK], ['normal_fragment_maps', BUMP]], { ...turfTex(), tRock });
-    const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map });
+    const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(.97, .99, 1.02) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map, color: PALE });
     this.roads = [() => low, std, std];
     for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [low, this.land]); this.chunks.push({ mesh: m, idx: -999 }); }
     // Озеро: рябь бежит, у берега светлее, вдали сливается с дымкой

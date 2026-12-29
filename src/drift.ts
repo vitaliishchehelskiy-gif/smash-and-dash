@@ -5,9 +5,9 @@ import { Circuit, GRID, HALF, START } from './circuit.ts';
 import { cross, type Inst } from './country.ts';
 import { clamp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, noise, TURF, turfTex, type Patch, type Slot } from './surface.ts';
+import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, noise, PALE, TURF, turfTex, type Patch, type Slot } from './surface.ts';
 import { dust, later } from './tier.ts';
-import { woods, type Tree } from './trees.ts';
+import { crownShade, woods, type Tree } from './trees.ts';
 
 // Карта «Дрифт-трасса»: замкнутый круг виден целиком, поэтому строится один раз и не подгружается кусками.
 const WALL = HALF + 1.05, KERB = HALF + 0.85, STEP = 1.5; // отбойник, край бордюра, шаг сетки вдоль трассы
@@ -27,14 +27,14 @@ const GROUND: Patch = [...TURF, ['map_fragment', `float n1 = ns(vW.xz * .07), n2
   vec3 sd = texture2D(tDirt, vW.xz * .33).rgb * vec3(.78, .9, 1.) * mix(.75, 1.15, n2 * .5 + n1 * .5) * (.8 + .35 * n3); diffuseColor.rgb = mix(gr, sd, smoothstep(.36, .64, sand + (n2 - .5) * .35 + (n3 - .5) * .22));`]];
 
 function asphalt() {
-  const r = makeRng(5); return canvas(512, 512, (c) => { c.fillStyle = '#4a4a4b'; c.fillRect(0, 0, 512, 512); const [n, k] = dust(26000); for (let i = 0; i < n; i++) { const v = 40 + r() * 105; c.fillStyle = `rgba(${v},${v},${v * 0.98},${0.15 + r() * 0.3})`; c.fillRect(r() * 512, r() * 512, 1.5 * k, 1.3 * k); } noise(c, 512, 512, 1500, 0.08, r); });
+  const r = makeRng(5); return canvas(512, 512, (c) => { c.fillStyle = '#4d5054'; c.fillRect(0, 0, 512, 512); const [n, k] = dust(26000); for (let i = 0; i < n; i++) { const v = 44 + r() * (k > 1 ? 74 : 100); c.fillStyle = `rgba(${v * 0.97},${v},${v * 1.03},${0.15 + r() * 0.3})`; c.fillRect(r() * 512, r() * 512, 1.5 * k, 1.3 * k); } noise(c, 512, 512, 1500, 0.08, r); });
 }
 const checker = (nx: number, ny: number) => { const t = canvas(nx * 16, ny * 16, (c) => { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { c.fillStyle = (i + j) % 2 ? '#e9e8e4' : '#17181b'; c.fillRect(i * 16, j * 16, 16, 16); } }, false); return t; };
 
 export class Drift {
   /** Кусков дороги нет: всё лежит в extra и показывается целиком */
   inst: Inst[] = []; chunks: { mesh: THREE.Mesh; idx: number }[] = []; extra: THREE.Mesh[] = [];
-  private road = new Circuit(); private track: THREE.Mesh; private mats: (() => THREE.Material)[];
+  private crowd: THREE.InstancedMesh[] = []; private shade: THREE.InstancedMesh; private road = new Circuit(); private track: THREE.Mesh; private mats: (() => THREE.Material)[];
   private f = { x: 0, z: 0, h: 0, k: 0 };
 
   constructor(group: THREE.Group, tree: Tree) {
@@ -51,7 +51,7 @@ export class Drift {
       if (i < n) for (let j = 0; j < M - 1; j++) { const a = i * M + j; idx.push(a, a + 1, a + M, a + 1, a + M + 1, a + M); }
     }
     const g = new THREE.BufferGeometry(); for (const [k, v, m] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute(v, m)); g.setIndex(idx);
-    const map = asphalt(), std = later(() => extend(new THREE.MeshStandardMaterial({ map, vertexColors: true, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }), 'track', RUBBER)), low = extend(new THREE.MeshLambertMaterial({ map, vertexColors: true }), 'trackLow', RUBBER);
+    const map = asphalt(), std = later(() => extend(new THREE.MeshStandardMaterial({ map, vertexColors: true, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.15, 0.15), roughnessMap: asphaltR(), roughness: 0.95, metalness: 0, envMapIntensity: 0.55 }), 'track', RUBBER)), low = extend(new THREE.MeshLambertMaterial({ map, vertexColors: true, color: PALE }), 'trackLow', RUBBER);
     this.mats = [() => low, std, std]; this.track = add(new THREE.Mesh(g, low), false);
 
     // Земля и маска песка: широкие полупрозрачные мазки вдоль трассы дают мягкий край
@@ -90,8 +90,9 @@ export class Drift {
     for (const q of [-1, 1]) { for (const e of [-0.45, 0.45]) props.push(box(0.14, 6.6, 0.14, sx + q * W, 3.3, sz + e, 0x9aa0a6)); for (let y = 0.6; y < 6.4; y += 1.1) props.push(box(0.08, 0.08, 0.9, sx + q * W, y, sz, 0x9aa0a6)); props.push(box(1.1, 0.5, 1.7, sx + q * W, 0.1, sz, 0x5c6064)); }
     for (const [y, e] of [[6.6, -0.45], [6.6, 0.45], [7.7, -0.45], [7.7, 0.45]]) props.push(box(W * 2 + 0.2, 0.12, 0.12, sx, y, sz + e, 0x9aa0a6)); for (let x = -W; x < W; x += 1.4) props.push(box(0.07, 1.1, 0.07, sx + x, 7.15, sz, 0x9aa0a6));
     const flag = checker(44, 4), banner = add(new THREE.Mesh(new THREE.PlaneGeometry(W * 2 - 3, 1.35).translate(0, 0, 0.62), new THREE.MeshLambertMaterial({ map: flag, side: THREE.DoubleSide }))); banner.position.set(sx, 7.15, sz);
+    const people: number[][] = [], faces: number[][] = [];
     const stand = (x: number, z: number, len: number) => { // трибуна смотрит на трассу, ряды поднимаются от неё
-      const r = makeRng(Math.round(len)), shirts = [0xb8372e, 0x2f5c9e, 0xe0b73a, 0xe6e4de, 0x3c7a4c, 0x2a2c31, 0xd77a2c]; for (let i = 0; i < 6; i++) { props.push(box(1, 0.5 + i * 0.55, len, x - i, (0.5 + i * 0.55) / 2, z, i % 2 ? 0x8f9498 : 0x9ea3a6)); for (let q = -len / 2 + 0.7; q < len / 2 - 0.4; q += 0.72) if (r() < 0.62) { const y = 0.5 + i * 0.55, c = shirts[Math.floor(r() * shirts.length)]; props.push(box(0.36, 0.62, 0.44, x - i, y + 0.42, z + q, c), box(0.22, 0.25, 0.22, x - i, y + 0.88, z + q, [0xc99a78, 0x8a5e42, 0xe0b596][Math.floor(r() * 3)])); } }
+      const r = makeRng(Math.round(len)), shirts = [0x9c3a34, 0x3a5a86, 0xc9a548, 0xdcdad4, 0x4c7257, 0x2e3036, 0x8d9298, 0x5a6d84, 0xb06a3c, 0xe2ddd2, 0x43464d], skins = [0xc99a78, 0x8a5e42, 0xe0b596, 0xd8a884]; for (let i = 0; i < 6; i++) { props.push(box(1, 0.5 + i * 0.55, len, x - i, (0.5 + i * 0.55) / 2, z, i % 2 ? 0x8f9498 : 0x9ea3a6)); for (let q = -len / 2 + 0.7; q < len / 2 - 0.4; q += 0.72) if (r() < 0.62) { const p = [x - i - 0.18, z + q + (r() - 0.5) * 0.16, 0.92 + r() * 0.16, (r() - 0.5) * 0.7], y = 0.56 + i * 0.55; people.push([...p, shirts[Math.floor(r() * shirts.length)], y]); faces.push([...p, skins[Math.floor(r() * skins.length)], y]); } }
       props.push(box(7.4, 0.16, len + 1, x - 3, 6.6, z, 0xc4231d)); for (let q = -len / 2; q <= len / 2; q += len / 4) props.push(box(0.16, 6.6, 0.16, x - 5.6, 3.3, z + q, 0x6f757b), box(0.1, 2.2, 0.1, x + 0.2, 5.5, z + q, 0x6f757b)); props.push(box(0.12, 6, len, x - 6, 3, z, 0x4a5058));
     };
     { const [x, z] = at(38, -WALL - 6); stand(x, z, 34); const [a, b] = at(120, -WALL - 6); void b; stand(a, sz - 26, 24); }
@@ -102,6 +103,11 @@ export class Drift {
       const m = new THREE.InstancedMesh(geo, mat, items.length), M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color(); items.forEach(([x, z, sc, ry, tint, y = 0], i) => { m.setMatrixAt(i, M4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, ry), new THREE.Vector3(sc, sc, sc))); m.setColorAt(i, c.set(tint).multiplyScalar(lit)); });
       m.computeBoundingSphere(); add(m, cast); return m;
     };
+    // Зрители: тело красится в цвет одежды, голова — в цвет кожи. Порядок случайный, чтобы на слабой графике можно было показать часть
+    { const order = people.map((_, i) => i).sort((a, b) => ((a * 7919) % 1009) - ((b * 7919) % 1009)), up = (g: THREE.BufferGeometry, c: number) => paintGeo(g, c), dark = 0x3a3d45;
+      const body = join([up(new THREE.LatheGeometry([[0.12, 0], [0.165, 0.28], [0.16, 0.42], [0.05, 0.53]].map(([a, b]) => new THREE.Vector2(a, b)), 6).scale(0.8, 1, 1.25), 0xffffff), ...[-1, 1].map((s) => up(new THREE.CylinderGeometry(0.045, 0.05, 0.4, 4, 1, true).rotateZ(0.9).translate(0.13, 0.3, s * 0.21), 0xd8d8d8)), box(0.46, 0.13, 0.3, 0.2, 0.05, 0, dark), box(0.12, 0.44, 0.27, 0.4, -0.2, 0, dark)]);
+      const head = join([up(new THREE.SphereGeometry(0.105, 6, 4).scale(1, 1.2, 0.92).translate(0.02, 0.65, 0), 0xffffff), up(new THREE.SphereGeometry(0.118, 6, 2, 0, 7, 0, 1.5).scale(1.05, 1.1, 0.95).rotateZ(0.35).translate(0, 0.67, 0), 0x3c3029)]);
+      this.crowd = [[body, people], [head, faces]].map(([g, l]) => im(g as THREE.BufferGeometry, new THREE.MeshLambertMaterial({ vertexColors: true }), order.map((i) => (l as number[][])[i]), false)); }
     // Стопки шин за отбойником снаружи поворотов: туда чаще всего и прилетают
     const tyres: number[][] = [], tr = makeRng(8); for (let s = 0; s < road.lap; s += 1.05) { const k = bend(s); if (Math.abs(k) < 0.03) continue; const [x, z] = at(s, -Math.sign(k) * (WALL + 0.85)); if (road.near(x, z) > WALL + 0.6) tyres.push([x, z, 1, tr() * 6, Math.floor(s / 4) % 3 ? 0xffffff : 0xff6a5c]); }
     const tube = (p: number[][], y: number, c: number) => paintGeo(new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 12).rotateY(y * 3).translate((y > 0.2 ? 0.03 : 0) - (y > 0.5 ? 0.03 : 0), y, 0), c), wall = [[0.335, 0], [0.366, 0.06], [0.366, 0.2], [0.335, 0.26]]; // скруглённые боковины, сверху видна дырка
@@ -115,9 +121,11 @@ export class Drift {
     for (let i = 0, t = 0; i < 620 && t < 9000; t++) { const a = r() * 6.283, q = 1 + r() * r() * 1.3, x = cx + Math.cos(a) * 130 * q, z = cz + Math.sin(a) * 180 * q, e = room(x, z); if (e < 22 || (x < -10 && x > -40 && z > -140 && z < 40)) continue; i++; (r() < 0.55 ? firs : leafy).push([x, z, 0.9 + r() * 0.8, r() * 6, new THREE.Color().setHSL(0.18 + r() * 0.1, 0.2, 0.72 + r() * 0.25).getHex()]); }
     const wd = woods(); im(cross(5.5, 11, 3, 0.5, 0.75), wd.firs, firs, false); im(cross(9.4, 9.4, 3, 0, 0.25, 0.5, 1), wd.far, leafy, false);
     im(tree.trunk, wd.bark, bushes.map((b) => [...b.slice(0, 4), 0xffffff, b[5]])); im(tree.crown, wd.leaf, bushes, true, 1.15);
+    // Тени деревьев для низкой графики: солнце здесь стоит на месте, ложатся туда же, куда настоящие
+    this.shade = im(new THREE.PlaneGeometry(4.6, 10.4).rotateX(-Math.PI / 2), crownShade(), bushes.map(([x, z, sc, , , y]) => [x - 0.9 * (4.4 * sc + y), z - 1.48 * (4.4 * sc + y), sc, Math.atan2(-0.45, -0.74), 0xffffff, -0.03]), false);
   }
   set(_seed: number) { /* трасса всегда одна и та же */ }
-  quality(q: number) { this.track.material = this.mats[Math.max(0, q)](); }
+  quality(q: number) { this.track.material = this.mats[Math.max(0, q)](); for (const m of this.crowd) m.count = Math.round(m.instanceMatrix.count * (q < 0 ? 0.45 : 1)); this.shade.count = q < 1 ? this.shade.instanceMatrix.count : 0; }
   follow(_x: number, _z: number) { /* всё стоит на месте */ }
   fill(_mesh: THREE.Mesh, _idx: number, _road: Road) { /* кусков нет */ }
   plan(_idx: number): Slot[] { return []; }

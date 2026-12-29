@@ -4,7 +4,7 @@ import { ROAD_HALF } from './config.ts';
 import { box, cyl, paintGeo, sway } from './city.ts';
 import { clamp, lerp, makeRng } from './rng.ts';
 import type { Road } from './road.ts';
-import { asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Slot } from './surface.ts';
+import { PALE, asphaltN, asphaltR, canvas, extend, grassMap, grimy, roadTexture, TURF, turfTex, type Slot } from './surface.ts';
 import { later } from './tier.ts';
 import { photo } from './tex.ts';
 import { broadleaf, bush, foliage, spruce, woods, type Tree } from './trees.ts';
@@ -118,7 +118,7 @@ export class Country {
       vec3 c = mix(grass, crop, inF * step(.001, F.a) + inF * .55 * (1. - step(.001, F.a)));
       c = mix(texture2D(tDirt, vW.xz * .43).rgb * vec3(.64, .9, 1.32) * (.62 + .55 * n3), c, smoothstep(8.1, 9.5, a)); diffuseColor.rgb = c;`]], turfTex());
     const base = land.onBeforeCompile; land.onBeforeCompile = (s, r) => { base.call(land, s, r); s.uniforms.uField = { value: this.field }; s.fragmentShader = 'uniform sampler2D uField;\n' + s.fragmentShader; }; this.land = land;
-    const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(1.05, 1., .92) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map });
+    const map = roadTexture(true), std = later(() => extend(new THREE.MeshStandardMaterial({ map, normalMap: asphaltN(), normalScale: new THREE.Vector2(0.13, 0.13), roughnessMap: asphaltR(), roughness: 0.96, metalness: 0, envMapIntensity: 0.8 }), 'highway', [['map_fragment', 'diffuseColor.rgb *= vec3(.97, .99, 1.02) * mix(.82, 1.12, ns(vW.xz * .09) * .6 + ns(vW.xz * .7) * .4);']])), low = new THREE.MeshLambertMaterial({ map, color: PALE });
     this.roads = [() => low, std, std];
     for (let i = 0; i < n; i++) { const m = new THREE.Mesh(this.chunkGeo(), [low, land]); this.chunks.push({ mesh: m, idx: -999 }); }
 

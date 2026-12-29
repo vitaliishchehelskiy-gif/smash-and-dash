@@ -474,7 +474,7 @@ function turnCar(dt: number, at: THREE.Vector3) {
   const R = Math.max(Math.min(r * spin.zoom, Math.max(r, 9)), near, 2.3); camera.position.set(at.x + Math.sin(a) * c * R, Math.max(0.3, at.y + Math.sin(e) * R), at.z + Math.cos(a) * c * R); camera.lookAt(at);
 }
 function drawGarage(dt: number) {
-  const eye = tune ? cat(tune).items.find((i) => i.id === tryId)?.view ?? cat(tune).view : 'whole', key = tune ? eye : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on && !posing()) orbit += dt * 0.12; world.update(60, backward(camera, garageRoad.at(60, F).h)); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h);
+  const eye = tune ? cat(tune).items.find((i) => i.id === tryId)?.view ?? cat(tune).view : 'whole', key = tune ? eye : 'all'; if (key !== spin.key) { spin.key = key; unspin(); } if (!spin.on && !posing()) orbit += dt * 0.12; world.update(60, backward(camera, garageRoad.at(60, F).h)); world.life.update(garageRoad, 60, dt); const f = garageRoad.at(60, F); world.light(f.x, f.z, f.h, true);
   view.root.position.set(f.x, 0, f.z); view.root.rotation.set(0, Math.PI, 0); view.chassis.rotation.set(0, 0, 0); view.chassis.position.y = view.drop; view.setInside(false); view.setSteer(0.7, 0.3); view.brake(false); view.update(dt, vel.set(0, 0, 0)); fx.glows.length = 0; if (posing()) { pose(f); return; }
   const p = camera.aspect < 1, a = Math.PI + Math.sin(orbit) * 0.75; if (p) { const [top, low] = ui.free(), k = lift < 0 ? 1 : Math.min(1, dt * 6); lift += ((top + low) / 2 - lift) * k; tight += (Math.max(1, 0.2 / Math.max(0.1, low - top)) - tight) * k; } else lift = -1;
   const r = p ? 9.1 * tight : 6.4 * clamp(1.9 / camera.aspect, 1, 1.3); camera.position.set(f.x + Math.sin(a) * r, 1.75, f.z + Math.cos(a) * r); camera.fov = p ? 50 : 42; camera.lookAt(f.x, 0.6, f.z); camera.updateProjectionMatrix(); if (!tune) turnCar(dt, v2.set(f.x, 0.6, f.z));
@@ -544,7 +544,7 @@ async function boot() {
   tier.q = save.quality;
   // Для старта нужны одна машина и три вида трафика, остальное догружается в фоне. Качаются вместе с небом, до постройки мира: иначе сеть всё это время простаивает
   const own = save.owned[save.car]?.tune.t.rim, cars = Promise.all([part1(loadModel(save.car)), part1<unknown>(own ? loadRim(own).catch(() => null) : Promise.resolve()), part1(Promise.all(START.map((id) => loadModel('traffic/' + id))))]); cars.catch(() => { /* ошибку покажет ожидание ниже */ }); woods(); grassMap();
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.CustomToneMapping; renderer.toneMappingExposure = 1.12; renderer.shadowMap.type = THREE.PCFShadowMap;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (mode === 'run') pause(); });
   scene.add(camera); await sky;
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
