@@ -26,6 +26,7 @@ import { giftOf, giftTaken } from './offers.ts';
 import { pedal, TouchWheel } from './controls.ts';
 import { Post } from './post.ts';
 import { backward, develop, lens, LOOKS, Shot } from './photo.ts';
+import { fit } from './fit.ts';
 
 type Mode = 'load' | 'run' | 'pause' | 'result' | 'garage';
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -292,7 +293,7 @@ let wide = 0, high = 0;
 /** Экран повернули или растянули */
 const turned = () => { if (innerWidth !== wide || innerHeight !== high) { resize(); jump = true; } };
 function resize() {
-  const w = innerWidth, h = innerHeight; if (!w || !h) return; wide = w; high = h;
+  const h = innerHeight; if (!innerWidth || !h) return; wide = innerWidth; high = h; const w = fit(wide, h); ui.fit();
   renderer.setSize(w, h, false); camera.aspect = w / h; const d = Math.min(devicePixelRatio, 2); cracks.width = w * d; cracks.height = h * d;
   post?.size(w, h, renderer.getPixelRatio());
   fx.height(h * renderer.getPixelRatio()); drawCracks();
@@ -549,6 +550,7 @@ async function boot() {
   scene.add(camera, skyBox()); await sky;
   world = new World(scene); fx = new Fx(scene, camera); traffic = new TrafficView(scene);
   applyMap(); resize(); addEventListener('resize', turned); new ResizeObserver(turned).observe(canvas); // Safari при повороте сообщает новый размер с опозданием
+  addEventListener('orientationchange', () => setTimeout(resize, 400)); // телефон перевернули другим боком: размер тот же, а вырез камеры теперь с другой стороны
   sdk.lifecycle(suspend, resume); sdk.audio((on) => sound.setEnabled(on));
   renderer.setClearColor(0x10121a); camera.lookAt(0, 0.3, -1); renderer.render(scene, camera); sdk.firstFrame();
   await Promise.all([cars, part1(photosReady())]); await traffic.load(START); await part1(setCar(save.car));

@@ -184,5 +184,14 @@ export class UI {
       ${tasks.length ? `<div class="gt"><small>${t('tasks')}</small>${taskList(tasks)}</div>` : ''}
       <button class="p arr l" data-a="prev" aria-label="←">${I.left}</button><button class="p arr r" data-a="next" aria-label="→">${I.right}</button>${this.gift(s, !!own)}
       <div class="go gm"><button class="mapb" data-a="maps" aria-label="${t('pickMap')}">${top(s.map)}<b>${t(`map${s.map}`)}</b></button><div class="gor">${own ? btn('tune', t('tune'), 'dark') + btn('start', t('start'), 'big') : (this.ads ? offer('ride', t('ride'), t('rideSub')) : '') + btn('buy', coin + num(c.price), 'big ' + (s.coins >= c.price ? 'green' : 'no'))}</div></div></div>`;
+    this.fit();
+  }
+  /** Шрифты и браузеры разные: строка с мощностью ужимается до одной строки, а список слева — до места над кнопками */
+  fit() {
+    const g = this.main.querySelector<HTMLElement>('.gar:not(.tune) .gl'); if (!g) return;
+    const box = (e: Element) => e.getBoundingClientRect(), line = g.querySelector<HTMLElement>('.spec span')!; g.style.fontSize = line.style.fontSize = '';
+    if (line.scrollWidth > line.clientWidth) line.style.fontSize = `${Math.floor(line.clientWidth / line.scrollWidth * 100) / 100}em`;
+    const a = box(g), low = Math.min(...[...this.main.querySelectorAll('.arr,.btn.day,.go')].map(box).filter((r) => r.left < a.right && r.top > a.top).map((r) => r.top)), k = (low - 6 - a.top) / a.height;
+    if (k < 1) g.style.fontSize = `${Math.max(0.6, Math.floor(k * 100) / 100)}em`;
   }
 }
